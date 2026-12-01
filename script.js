@@ -1634,7 +1634,7 @@ async function renderResult(result) {
 async function generateDirectionalAfterImages(result, frontImage) {
   const directions = ["front", "left45", "right45", "left90", "right90", "up", "down"];
   const generated = { front: frontImage };
-  if (result.profile.imageEngine !== "gemini") return generated;
+  if (!isPaidPlan() || result.profile.imageEngine !== "gemini") return generated;
 
   const entries = [];
   for (const direction of directions.slice(1)) {
