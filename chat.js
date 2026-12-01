@@ -11,6 +11,25 @@ document.querySelector('[data-prompt^="二重"]')?.replaceChildren("目の整形
 // 生成中の状態は入力欄ではなく、会話の表示領域に置く。
 messages.append(status);
 status.classList.add("chat-generating-status");
+document.querySelector(".home-chat-fallback")?.remove();
+const chatHistoryKey = "meylon-chat-history";
+const historyToggle = document.createElement("button");
+historyToggle.type = "button";
+historyToggle.className = "chat-history-toggle";
+historyToggle.textContent = "☰ 過去のチャット";
+const historyPanel = document.createElement("aside");
+historyPanel.className = "chat-history-panel";
+historyPanel.hidden = true;
+historyPanel.innerHTML = "<strong>過去のチャット</strong><div class=\"chat-history-list\"></div>";
+content.querySelector(".chat-panel")?.prepend(historyPanel, historyToggle);
+function readChatHistory() { try { return JSON.parse(localStorage.getItem(chatHistoryKey) || "[]"); } catch { return []; } }
+function renderChatHistory() {
+  const list = historyPanel.querySelector(".chat-history-list"); list.replaceChildren();
+  readChatHistory().forEach((entry, index) => { const button = document.createElement("button"); button.type = "button"; button.textContent = entry.title || "相談履歴"; button.addEventListener("click", () => { messages.replaceChildren(); conversation.splice(0, conversation.length, ...entry.messages); entry.messages.forEach((message) => addMessage(message.role, message.text)); historyPanel.hidden = true; }); list.append(button); });
+  if (!list.children.length) { const empty = document.createElement("small"); empty.textContent = "保存されたチャットはありません。"; list.append(empty); }
+}
+function saveChatHistory() { const history = readChatHistory(); const title = conversation.find((message) => message.role === "user")?.text || "相談履歴"; history.unshift({ title: title.slice(0, 28), messages: conversation.slice(-20) }); try { localStorage.setItem(chatHistoryKey, JSON.stringify(history.slice(0, 20))); } catch {} renderChatHistory(); }
+historyToggle.addEventListener("click", () => { historyPanel.hidden = !historyPanel.hidden; if (!historyPanel.hidden) renderChatHistory(); });
 const accessDialog = document.createElement("dialog");
 accessDialog.style.cssText = "border:1px solid #cfe3ea;border-radius:12px;padding:28px;max-width:460px;color:#173c4e;box-shadow:0 20px 60px rgba(23,60,78,.2)";
 accessDialog.innerHTML = "<h2>チャット相談は有料プラン限定です</h2><p>この画面は有料プランのユーザーのみ利用できます。</p><div><button type=\"button\" data-plan-link>有料プランに変更する</button><button type=\"button\" data-home-link>ホーム画面に戻る</button></div>";
@@ -31,7 +50,7 @@ async function sendChat(event) {
   if (!plan || !window.PlanPolicy.consumeChat(planType)) { status.textContent = plan?.chatLimit === 0 ? "チャット相談は有料プランまたは無料トライアルで利用できます。" : `今月のチャット相談回数（${plan.chatLimit}回）を使い切りました。`; return; }
   const image = await readImage();
   conversation.push({ role: "user", text }); messages.querySelector(".chat-message-welcome")?.remove(); addMessage("user", image ? `${text}\n（顔画像を添付）` : text); messages.append(status); input.value = ""; imageInput.value = ""; status.textContent = "回答を生成しています…";
-  try { const response = await window.AppAuth.fetch("/api/gemini-chat", { method: "POST", headers: { "Content-Type": "application/json", "X-Meylon-Plan": planType }, body: JSON.stringify({ messages: conversation, image }) }); const data = await response.json(); if (!response.ok) throw new Error(data.error || "相談に失敗しました。"); conversation.push({ role: "assistant", text: data.message }); addMessage("assistant", data.message); summary.hidden = false; status.textContent = ""; }
+  try { const response = await window.AppAuth.fetch("/api/gemini-chat", { method: "POST", headers: { "Content-Type": "application/json", "X-Meylon-Plan": planType }, body: JSON.stringify({ messages: conversation, image }) }); const data = await response.json(); if (!response.ok) throw new Error(data.error || "相談に失敗しました。"); conversation.push({ role: "assistant", text: data.message }); addMessage("assistant", data.message); saveChatHistory(); summary.hidden = false; status.textContent = ""; }
   catch (error) { status.textContent = error.message || "相談に失敗しました。"; }
 }
 addMessage("assistant", "何を相談しましょうか？", true);
