@@ -41,8 +41,10 @@
 .quick-prompts button { background: transparent; }
 .chat-composer { position: sticky; bottom: 12px; padding: 12px 14px; border-radius: 18px; box-shadow: 0 8px 24px rgba(32, 82, 102, .12); }
 .chat-composer textarea { min-height: 44px; }
-.chat-composer-tools { border-top: 0; padding-top: 4px; }
+.chat-composer-tools { position: relative; border-top: 0; padding-top: 4px; padding-bottom: 25px; }
 .chat-attach span::before { content: "+ "; font-size: 17px; }
+.chat-composer-tools small { position: absolute; left: 0; bottom: 0; }
+.chat-composer-tools small::before { content: "※ "; }
 .chat-composer-tools button { width: 36px; height: 36px; padding: 0; border-radius: 50%; }
 .chat-composer-tools button { position: relative; display: grid; place-items: center; font-size: 0; line-height: 0; }
 .chat-composer-tools button::before { margin: 0; }
