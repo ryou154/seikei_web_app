@@ -92,6 +92,12 @@ body.sidebar-open .admin-sidebar-overlay { display: block; position: fixed; z-in
 .sales-year-picker { display: flex; gap: 6px; max-height: 86px; overflow-y: auto; margin: 10px 0 8px; padding: 8px; border: 1px solid #cfe3ea; border-radius: 8px; background: #f8fcfd; }
 .sales-year-picker button { flex: 0 0 auto; padding: 7px 10px; border: 1px solid #cfe3ea; border-radius: 7px; color: #285266; background: #fff; cursor: pointer; }
 .sales-year-picker button:hover, .sales-year-picker button.is-selected { color: #fff; background: #4c9db2; border-color: #4c9db2; }
+.sales-year-picker { position: relative; display: inline-block; max-height: none; overflow: visible; margin: 10px 0 8px; padding: 0; border: 0; background: transparent; }
+.sales-year-trigger { display: flex; align-items: center; justify-content: space-between; gap: 32px; min-width: 150px; padding: 9px 12px; border: 1px solid #cfe3ea; border-radius: 7px; color: #285266; background: #fff; font: inherit; cursor: pointer; }
+.sales-year-trigger span { color: #4c9db2; font-size: 1.1em; }
+.sales-year-options { position: absolute; z-index: 3; top: calc(100% + 4px); left: 0; display: grid; max-height: 260px; min-width: 100%; overflow-y: auto; padding: 4px; border: 1px solid #cfe3ea; border-radius: 7px; background: #fff; box-shadow: 0 8px 22px rgba(23,60,78,.16); }
+.sales-year-options[hidden] { display: none; }
+.sales-year-options button { width: 100%; border: 0; border-radius: 5px; text-align: left; }
 .sales-dialog h2 { margin: 0 0 8px; }
 .dialog-close { float: right; border: 0; background: transparent; color: #456879; font-size: 26px; cursor: pointer; }
 .sales-chart { min-height: 260px; margin-top: 18px; }

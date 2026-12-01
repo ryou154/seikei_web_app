@@ -13,3 +13,27 @@ document.querySelectorAll(".detail-button").forEach((button) => button.addEventL
 window.addEventListener("app-authorized", () => loadSales().then(renderRevenueOverview).catch((error) => { node("sales-status").textContent = error.message; node("sales-status").dataset.error = "true"; })); if (window.AppAuth?.uid) loadSales().then(renderRevenueOverview).catch((error) => { node("sales-status").textContent = error.message; });
 const revenueRootObserver = new MutationObserver(() => { const summary = document.querySelector("#revenue-overview .clinic-revenue-summary"); if (!summary || summary.querySelector(".clinic-listing-fee")) return; const card = document.createElement("div"); card.className = "clinic-listing-fee"; card.innerHTML = "<span>掲載費用</span><strong>￥300,000</strong><small>クリニック掲載時の初期費用（仮設定）</small>"; summary.prepend(card); });
 const adminContent = node("admin-content"); if (adminContent) revenueRootObserver.observe(adminContent, { childList: true, subtree: true });
+// 年度一覧を、クリックで開くドロップダウンへ変換する。
+function setupYearDropdown() {
+  const picker = node("sales-year-picker");
+  if (!picker || picker.dataset.dropdownReady === "true") return;
+  const buttons = [...picker.querySelectorAll("button[data-year]")];
+  if (!buttons.length) return;
+  picker.dataset.dropdownReady = "true";
+  const selected = buttons.find((button) => button.classList.contains("is-selected")) || buttons[0];
+  const trigger = document.createElement("button");
+  trigger.type = "button";
+  trigger.className = "sales-year-trigger";
+  trigger.setAttribute("aria-haspopup", "listbox");
+  trigger.setAttribute("aria-expanded", "false");
+  trigger.innerHTML = `${selected.textContent}<span aria-hidden="true">⌄</span>`;
+  const options = document.createElement("div");
+  options.className = "sales-year-options";
+  options.setAttribute("role", "listbox");
+  options.hidden = true;
+  buttons.forEach((button) => options.append(button));
+  picker.replaceChildren(trigger, options);
+  trigger.addEventListener("click", () => { options.hidden = !options.hidden; trigger.setAttribute("aria-expanded", String(!options.hidden)); });
+  options.addEventListener("click", (event) => { const button = event.target.closest("button[data-year]"); if (!button) return; options.hidden = true; trigger.setAttribute("aria-expanded", "false"); trigger.firstChild.textContent = button.textContent; });
+}
+new MutationObserver(setupYearDropdown).observe(document.body, { childList: true, subtree: true });
