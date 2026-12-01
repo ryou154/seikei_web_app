@@ -14,7 +14,16 @@ accessDialog.querySelector("[data-plan-link]").addEventListener("click", () => {
 accessDialog.querySelector("[data-home-link]").addEventListener("click", () => { location.href = "/home.html"; });
 const accessNote = document.createElement("p"); accessNote.id = "chat-access-note"; content.querySelector("section")?.insertBefore(accessNote, messages);
 function updateAccess() { const planType = window.PlanPolicy?.currentPlanType?.() || "free"; const plan = window.PlanPolicy?.getPlanPolicy?.(planType); const allowed = Boolean(plan?.chatLimit); content.hidden = !allowed; if (!allowed && !accessDialog.open) accessDialog.showModal(); if (allowed && accessDialog.open) accessDialog.close(); accessNote.textContent = allowed ? `現在のプラン：${planType === "trial" ? "無料トライアル" : planType === "annual" ? "年額プラン" : "月額プラン"}` : ""; input.disabled = !allowed; imageInput.disabled = !allowed; document.querySelector("#chat-form button")?.toggleAttribute("disabled", !allowed); }
-function addMessage(role, text) { const item = document.createElement("p"); item.className = `chat-message chat-message-${role}`; item.textContent = text; messages.append(item); messages.scrollTop = messages.scrollHeight; }
+function escapeHtml(text) { return text.replace(/[&<>\"]/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;" }[char])); }
+function formatAssistantText(text) {
+  return escapeHtml(text).split(/\n{2,}/).map((block) => {
+    let html = block.trim().replace(/^###\s+(.+)$/gm, "<h3>$1</h3>").replace(/^##\s+(.+)$/gm, "<h3>$1</h3>").replace(/^#\s+(.+)$/gm, "<h3>$1</h3>");
+    html = html.replace(/^\*\s+(.+)$/gm, "<li>$1</li>").replace(/(<li>.*<\/li>\n?)+/g, (list) => `<ul>${list}</ul>`);
+    html = html.replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>").replace(/\n/g, "<br>");
+    return `<div>${html}</div>`;
+  }).join("");
+}
+function addMessage(role, text) { const item = document.createElement("div"); item.className = `chat-message chat-message-${role}`; if (role === "assistant") item.innerHTML = formatAssistantText(text); else item.textContent = text; messages.append(item); messages.scrollTop = messages.scrollHeight; }
 function readImage() { const file = imageInput.files?.[0]; return file ? new Promise((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(reader.result); reader.onerror = reject; reader.readAsDataURL(file); }) : Promise.resolve(null); }
 async function sendChat(event) {
   event.preventDefault();

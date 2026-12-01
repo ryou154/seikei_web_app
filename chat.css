@@ -37,6 +37,10 @@
 .chat-message { max-width: 82%; padding: 13px 17px; border-radius: 16px; }
 .chat-message-assistant { background: transparent; border: 0; padding-left: 0; }
 .chat-message-user { background: #e8f2ff; color: #173c4e; border-radius: 16px; }
+.chat-message-assistant h3 { margin: 14px 0 6px; font-size: 16px; color: #164e66; }
+.chat-message-assistant p { margin: 0 0 8px; }
+.chat-message-assistant ul { margin: 6px 0 10px 20px; padding: 0; }
+.chat-message-assistant li { margin: 4px 0; }
 .quick-prompts { margin: 0 0 12px; }
 .quick-prompts button { background: transparent; }
 .chat-composer { position: sticky; bottom: 12px; padding: 12px 14px; border-radius: 18px; box-shadow: 0 8px 24px rgba(32, 82, 102, .12); }
