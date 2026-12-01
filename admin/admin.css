@@ -107,6 +107,7 @@ body.sidebar-open .admin-sidebar-overlay { display: block; position: fixed; z-in
 .chart-line { fill: none; stroke: #4c9db2; stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; }
 .chart-point { fill: #fff; stroke: #28758c; stroke-width: 3; }
 .sales-line-chart text { fill: #456879; font-size: 12px; }
+.detail-month-labels { display: flex; justify-content: space-between; margin: -8px 2px 0; color: #456879; font-size: 12px; }
 .chart-values { display: flex; justify-content: space-between; gap: 10px; margin: 2px 8px 0; color: #285266; font-size: 12px; }
 .revenue-overview { display: grid; gap: 18px; margin-top: 34px; }
 .revenue-section-heading { padding-top: 12px; border-top: 1px solid #cfe3ea; }

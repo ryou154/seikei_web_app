@@ -45,3 +45,14 @@ document.addEventListener("click", (event) => {
   if (options && !options.hidden) options.hidden = true;
   trigger?.setAttribute("aria-expanded", "false");
 });
+const detailChart = node("sales-chart");
+if (detailChart) new MutationObserver(() => {
+  if (!salesData || detailChart.querySelector(".detail-month-labels")) return;
+  const selected = node("sales-year-picker")?.querySelector("button.is-selected")?.dataset.year || "2026";
+  const rows = (salesData.monthly || []).filter((row) => row.month.startsWith(selected));
+  if (!rows.length) return;
+  const labels = document.createElement("div");
+  labels.className = "detail-month-labels";
+  labels.innerHTML = rows.map((row) => `<span>${Number(row.month.slice(5))}月</span>`).join("");
+  detailChart.append(labels);
+}).observe(detailChart, { childList: true });
