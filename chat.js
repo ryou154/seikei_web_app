@@ -6,6 +6,9 @@ const imageInput = document.getElementById("chat-image");
 const status = document.getElementById("chat-status");
 const summary = document.getElementById("chat-summary");
 const conversation = [];
+// 生成中の状態は入力欄ではなく、会話の表示領域に置く。
+messages.append(status);
+status.classList.add("chat-generating-status");
 const accessDialog = document.createElement("dialog");
 accessDialog.style.cssText = "border:1px solid #cfe3ea;border-radius:12px;padding:28px;max-width:460px;color:#173c4e;box-shadow:0 20px 60px rgba(23,60,78,.2)";
 accessDialog.innerHTML = "<h2>チャット相談は有料プラン限定です</h2><p>この画面は有料プランのユーザーのみ利用できます。</p><div><button type=\"button\" data-plan-link>有料プランに変更する</button><button type=\"button\" data-home-link>ホーム画面に戻る</button></div>";

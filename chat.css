@@ -40,6 +40,9 @@
 .chat-ai-badge { min-width: 138px; }
 .chat-safety, #chat-access-note { margin: 12px 0; font-size: 12px; }
 .chat-messages { min-height: 430px; max-height: none; overflow: visible; padding: 24px 0; border: 0; border-radius: 0; background: transparent; }
+.chat-messages { align-content: start; }
+.chat-messages .chat-generating-status { margin: 8px 0 0; color: var(--muted); font-size: 14px; }
+.chat-messages .chat-generating-status:empty { display: none; }
 .chat-message { max-width: 82%; padding: 13px 17px; border-radius: 16px; }
 .chat-message { align-self: start; height: fit-content; }
 .chat-message-assistant { background: transparent; border: 0; padding-left: 0; }
@@ -62,6 +65,7 @@
 .chat-composer-tools button:hover { background: #bde8ef; }
 .chat-composer-tools button { width: 36px; height: 36px; padding: 0; border-radius: 50%; }
 .chat-composer-tools button { position: relative; display: grid; place-items: center; margin-left: auto; font-size: 0; line-height: 0; }
+.chat-composer-tools { padding-bottom: 0; }
 .chat-composer-tools button::before { margin: 0; }
 .chat-composer-tools button::before { margin-top: 7px; margin-left: -2px; }
 .chat-composer-tools button::before { content: ""; display: block; width: 24px; height: 24px; background: currentColor; -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M3 11.5 20 3l-3.8 18-5.4-6.1L3 11.5Zm7.8 3.4L20 3' fill='none' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M3 11.5 20 3l-3.8 18-5.4-6.1L3 11.5Zm7.8 3.4L20 3' fill='none' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/contain no-repeat; transform: rotate(-8deg); }
