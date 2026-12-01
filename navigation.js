@@ -173,7 +173,8 @@
   const isAdminPage = location.pathname.includes("/admin") || location.pathname.endsWith("/admin-clinics.html");
   let hasPaidPlan = false;
   try {
-    hasPaidPlan = ["スタンダード", "プレミアム"].includes(localStorage.getItem("seikei-selected-plan"));
+    hasPaidPlan = window.PlanPolicy?.isPaidPlan?.(window.PlanPolicy.currentPlanType())
+      || ["スタンダード", "プレミアム", "月額プラン", "年額プラン"].includes(localStorage.getItem("seikei-selected-plan"));
   } catch {}
   const isHomePage = location.pathname.endsWith("/home.html");
   if (!isHelpPage && !isAdminPage && !isHomePage) {

@@ -1,5 +1,5 @@
 const DEFAULT_PLAN_CATALOG = Object.freeze({
-  free: { name: "無料プラン", monthlyPrice: 0, annualPrice: 0, simulations: 10, reset: "月次", directions: 1, historyLimit: 0, chat: 0, ads: true, trial: false },
+  free: { name: "無料プラン", monthlyPrice: 0, annualPrice: 0, simulations: 10, reset: "月次", directions: 1, historyLimit: 10, chat: 0, ads: true, trial: false },
   trial: { name: "無料トライアル", monthlyPrice: 0, annualPrice: 0, simulations: 10, reset: "1か月", directions: 7, historyLimit: 3, chat: 5, ads: false, trial: true },
   monthly: { name: "有料プラン（月額）", monthlyPrice: 1500, annualPrice: 0, simulations: 30, reset: "月次", directions: 7, historyLimit: 10, chat: 5, ads: false, trial: false },
   annual: { name: "有料プラン（年額）", monthlyPrice: 0, annualPrice: 15000, simulations: 365, reset: "年次", directions: 7, historyLimit: 50, chat: "無制限", ads: false, trial: false },

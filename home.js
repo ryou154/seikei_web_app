@@ -16,10 +16,11 @@
   const element = (id) => document.getElementById(id);
 
   async function request(path, options = {}) {
+    const planType = window.PlanPolicy?.currentPlanType?.() || "free";
     const response = await window.AppAuth.fetch(path, {
       ...options,
       cache: "no-store",
-      headers: options.body ? { "Content-Type": "application/json" } : undefined
+      headers: { ...(options.body ? { "Content-Type": "application/json" } : {}), "X-Meylon-Plan": planType }
     });
     const data = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(data.error || "クラウド保存を利用できませんでした。");
@@ -36,9 +37,7 @@
     const prompt = document.querySelector(".plan-prompt-bubble");
     if (!prompt) return;
     let hasPaidPlan = false;
-    try {
-      hasPaidPlan = ["月額プラン", "年額プラン"].includes(localStorage.getItem("seikei-selected-plan"));
-    } catch {}
+    try { hasPaidPlan = window.PlanPolicy?.isPaidPlan?.(window.PlanPolicy.currentPlanType()) || false; } catch {}
     prompt.hidden = hasPaidPlan;
   }
 
@@ -46,9 +45,8 @@
     const name = element("current-plan-name");
     const detail = element("current-plan-detail");
     if (!name || !detail) return;
-    let plan = "無料プラン";
-    try { plan = localStorage.getItem("seikei-selected-plan") || plan; } catch {}
-    if (window.PlanPolicy?.currentPlanType?.() === "trial") plan = "無料トライアル";
+    const planType = window.PlanPolicy?.currentPlanType?.() || "free";
+    const plan = { free: "無料プラン", trial: "無料トライアル", monthly: "月額プラン", annual: "年額プラン" }[planType];
     const details = {
       "無料プラン": "正面撮影・月10回まで",
       "無料トライアル": "7方向・10回・チャット相談",
@@ -61,12 +59,19 @@
 
   function selectPlan(button) {
     try {
-      if (["月額プラン", "年額プラン"].includes(button.dataset.plan)) {
-        localStorage.setItem("seikei-selected-plan", button.dataset.plan);
-        if (!localStorage.getItem("meylon-trial-started-at")) localStorage.setItem("meylon-trial-started-at", String(Date.now()));
-      } else {
+      const selectedPlan = button.dataset.plan;
+      if (selectedPlan === "無料プラン") {
         localStorage.removeItem("seikei-selected-plan");
-        localStorage.removeItem("meylon-trial-started-at");
+        localStorage.removeItem("meylon-plan-started-at");
+        localStorage.removeItem("meylon-plan-ends-at");
+        localStorage.removeItem("meylon-plan-cancelled");
+      } else {
+        const previous = localStorage.getItem("seikei-selected-plan");
+        localStorage.setItem("seikei-selected-plan", selectedPlan);
+        if (!localStorage.getItem("meylon-trial-started-at")) localStorage.setItem("meylon-trial-started-at", String(Date.now()));
+        if (previous !== selectedPlan || !localStorage.getItem("meylon-plan-started-at")) localStorage.setItem("meylon-plan-started-at", String(Date.now()));
+        localStorage.setItem("meylon-plan-ends-at", String(Date.now() + (selectedPlan === "年額プラン" ? 365 : 30) * 24 * 60 * 60 * 1000));
+        localStorage.removeItem("meylon-plan-cancelled");
       }
     } catch {}
     updatePlanPrompt();

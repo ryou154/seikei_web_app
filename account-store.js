@@ -226,12 +226,13 @@ function createAccountHandler({ authenticate = authorize, getStore, deleteImages
         return { status: 200, data: { settings: null } };
       }
       let entries;
+      const planType = request.headers["x-meylon-plan"] || "free";
+      const historyLimit = getPlanPolicy(planType).historyLimit;
       if (method === "GET") {
-        entries = await database.history(uid);
+        entries = (await database.history(uid)).slice(0, historyLimit);
       } else if (method === "PUT") {
         const previous = await database.history(uid);
-        const planType = request.headers["x-meylon-plan"] || "free";
-        entries = await database.saveHistory(uid, payload, getPlanPolicy(planType).historyLimit);
+        entries = await database.saveHistory(uid, payload, historyLimit);
         const keptIds = new Set(entries.map((entry) => entry.id));
         try {
           await deleteImages(uid, previous.filter((entry) => !keptIds.has(entry.id)));
@@ -245,8 +246,7 @@ function createAccountHandler({ authenticate = authorize, getStore, deleteImages
         try { await deleteImages(uid, removed); }
         catch (error) { console.error("Failed to clean up deleted history images", error); }
       }
-      const planType = request.headers["x-meylon-plan"] || "free";
-      return { status: 200, data: { entries, limit: getPlanPolicy(planType).historyLimit } };
+      return { status: 200, data: { entries: entries.slice(0, historyLimit), limit: historyLimit } };
     } catch (error) {
       if (error instanceof InputError || error?.status) return { status: error.status, data: { error: error.message } };
       return { status: 503, data: { error: "クラウド保存に接続できませんでした。再試行してください。続く場合はFirestoreの接続設定・権限を確認してください。" } };

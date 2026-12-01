@@ -116,27 +116,8 @@ let privacyGeneration = 0;
 let cropperInstance = null;
 openCropButton.hidden = true;
 
-const FREE_SIMULATION_LIMIT = 10;
-function currentPlanName() {
-  try { return localStorage.getItem("seikei-selected-plan") || "無料プラン"; } catch { return "無料プラン"; }
-}
 function isPaidPlan() {
-  return ["スタンダード", "プレミアム", "月額プラン", "年額プラン"].includes(currentPlanName());
-}
-function currentUsageKey() {
-  const now = new Date();
-  const month = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
-  return `seikei-simulation-usage:${window.AppAuth?.uid || "anonymous"}:${month}`;
-}
-function reserveFreeSimulation() {
-  if (isPaidPlan()) return true;
-  const key = currentUsageKey();
-  const used = Number(localStorage.getItem(key) || 0);
-  if (used >= FREE_SIMULATION_LIMIT) {
-    throw new Error("無料プランの今月のシミュレーション回数（10回）に達しました。次月までお待ちください。");
-  }
-  localStorage.setItem(key, String(used + 1));
-  return true;
+  return window.PlanPolicy?.isPaidPlan?.(window.PlanPolicy.currentPlanType()) || false;
 }
 
 function setSimulationStep(step) {
@@ -1142,8 +1123,8 @@ simulateButton.addEventListener("click", async () => {
   const planType = window.PlanPolicy?.currentPlanType?.() || "free";
   const plan = window.PlanPolicy?.getPlanPolicy?.(planType);
   const usage = window.PlanPolicy?.getUsage?.(planType);
-  if (plan && usage && usage.simulations >= plan.simulationLimit) {
-    showSimulationError(`今月のシミュレーション回数（${plan.simulationLimit}回）を使い切りました。プラン変更または回数追加をご利用ください。`);
+  if (plan && !window.PlanPolicy?.canConsumeSimulation?.(planType)) {
+    showSimulationError(`現在のプランのシミュレーション回数（${plan.simulationLimit}回）を使い切りました。プラン変更または回数追加をご利用ください。`);
     return;
   }
   simulateButton.disabled = true;
@@ -1170,8 +1151,6 @@ simulateButton.addEventListener("click", async () => {
     }
     const requestText = requestValidation.sanitized || selectedDetailText;
 
-    reserveFreeSimulation();
-
     if (!selectedImageData) {
       showSimulationError("顔画像を選択するか、カメラで撮影してください。");
       return;
@@ -1183,7 +1162,10 @@ simulateButton.addEventListener("click", async () => {
       return;
     }
 
-    window.PlanPolicy?.consumeSimulation?.(planType);
+    if (!window.PlanPolicy?.consumeSimulation?.(planType)) {
+      showSimulationError("シミュレーション回数を確認できませんでした。画面を再読み込みしてください。");
+      return;
+    }
     latestResult = createSimulationResult(requestText);
     setSimulationStep("result");
     setSimulationStatus("顔画像を解析しています…");
@@ -1635,9 +1617,10 @@ async function renderResult(result) {
 }
 
 async function generateDirectionalAfterImages(result, frontImage) {
-  const directions = ["front", "left45", "right45", "left90", "right90", "up", "down"];
+  const planType = window.PlanPolicy?.currentPlanType?.() || "free";
+  const directions = window.PlanPolicy?.getPlanPolicy?.(planType)?.directions || ["front"];
   const generated = { front: frontImage };
-  if (!isPaidPlan() || result.profile.imageEngine !== "gemini") return generated;
+  if (directions.length < 2 || result.profile.imageEngine !== "gemini") return generated;
 
   const entries = [];
   const total = directions.length;
@@ -1708,6 +1691,12 @@ function renderDirectionalAfterViewer(container, frontImage, result, generated =
   if (!isPaidPlan()) {
     container.querySelector(".directional-after-controls")?.remove();
     container.querySelector(".directional-after-status").textContent = "無料プラン：正面のAfter画像";
+  } else {
+    const planType = window.PlanPolicy?.currentPlanType?.() || "free";
+    const allowedDirections = new Set(window.PlanPolicy?.getPlanPolicy?.(planType)?.directions || ["front"]);
+    container.querySelectorAll(".directional-after-tab").forEach((tab) => {
+      if (!allowedDirections.has(tab.dataset.direction)) tab.remove();
+    });
   }
 
   const image = container.querySelector(".directional-after-image");
