@@ -8,6 +8,9 @@ import {
 } from "./clinic-partner-email-link.js";
 const page = document.body.dataset.partnerPage,
   draftKey = "meylon-clinic-application-draft";
+const emailLoginHref = location.href;
+let emailLoginBusy = false;
+let emailLoginFinished = false;
 const error = (t) => ($("partner-auth-error").textContent = t);
 const auth = () => window.AppAuth;
 const messages = {
@@ -132,27 +135,47 @@ $("send-clinic-login-link")?.addEventListener(
   () => void sendLoginNotice(),
 );
 async function completeEmailLogin() {
+  if (emailLoginBusy || emailLoginFinished) return;
   const form = $("email-link-form"),
     button = form.querySelector("button");
   if (!form.reportValidity()) return;
+  emailLoginBusy = true;
   button.disabled = true;
   $("email-link-error").textContent = "";
+  // An account-change auth callback may reload this page before Firebase resolves.
+  // Keep the action link in memory so that reload cannot consume it a second time.
+  history.replaceState(null, "", "/clinic-partner-login.html");
   try {
     await finishClinicEmailLink({
       sdk: auth().firebaseSdk,
       auth: auth().firebaseAuth,
       email: form.elements.email.value,
-      href: location.href,
+      href: emailLoginHref,
       storage: localStorage,
     });
-    history.replaceState(null, "", "/clinic-partner-login.html");
+    emailLoginFinished = true;
     location.replace("clinic-partner.html");
   } catch (e) {
+    const current = auth().currentUser;
+    if (
+      ["auth/invalid-action-code", "auth/expired-action-code"].includes(
+        e.code,
+      ) &&
+      current?.emailVerified &&
+      current.uid === auth().uid &&
+      current.email?.toLowerCase() ===
+        form.elements.email.value.trim().toLowerCase()
+    ) {
+      emailLoginFinished = true;
+      location.replace("clinic-partner.html");
+      return;
+    }
     $("email-link-error").textContent =
       messages[e.code] ||
       "メールアドレスとログイン用リンクを確認してください。";
   } finally {
-    button.disabled = false;
+    emailLoginBusy = false;
+    button.disabled = emailLoginFinished;
   }
 }
 $("email-link-form")?.addEventListener("submit", (event) => {
