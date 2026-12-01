@@ -37,3 +37,11 @@ function setupYearDropdown() {
   options.addEventListener("click", (event) => { const button = event.target.closest("button[data-year]"); if (!button) return; options.hidden = true; trigger.setAttribute("aria-expanded", "false"); trigger.firstChild.textContent = button.textContent; });
 }
 new MutationObserver(setupYearDropdown).observe(document.body, { childList: true, subtree: true });
+document.addEventListener("click", (event) => {
+  const picker = node("sales-year-picker");
+  if (!picker || picker.contains(event.target)) return;
+  const options = picker.querySelector(".sales-year-options");
+  const trigger = picker.querySelector(".sales-year-trigger");
+  if (options && !options.hidden) options.hidden = true;
+  trigger?.setAttribute("aria-expanded", "false");
+});
