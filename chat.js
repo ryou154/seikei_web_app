@@ -59,4 +59,9 @@ document.querySelectorAll("[data-prompt]").forEach((button) => button.addEventLi
 document.getElementById("chat-simulate")?.addEventListener("click", () => { location.href = "/app.html#input-title"; });
 document.getElementById("chat-summary-close")?.addEventListener("click", () => { summary.hidden = true; });
 document.getElementById("chat-form").addEventListener("submit", sendChat);
+input.addEventListener("keydown", (event) => {
+  if (event.key !== "Enter" || event.shiftKey || event.isComposing) return;
+  event.preventDefault();
+  document.getElementById("chat-form").requestSubmit();
+});
 window.addEventListener("app-authorized", updateAccess); window.addEventListener("storage", updateAccess); updateAccess();
