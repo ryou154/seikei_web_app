@@ -79,6 +79,23 @@
             メール確認後に続ける
           </button>
         </section>
+        <section id="temporary-password-panel" class="auth-demo-note" hidden="">
+          <h3>仮パスワードを発行しました</h3>
+          <p>
+            この画面で一度だけ表示します。メールには記載しません。初回ログイン後に変更してください。
+          </p>
+          <label
+            >仮パスワード<input
+              id="issued-temporary-password"
+              type="text"
+              readonly=""
+              autocomplete="off"
+              spellcheck="false"
+          /></label>
+          <p class="auth-footnote">
+            画面を離れると再表示できません。メールのログイン用リンクからもログインできます。
+          </p>
+        </section>
         <fieldset id="auth-controls" class="auth-fieldset" disabled="">
           <form id="partner-register-form">
             <p class="auth-section-label">01　クリニック情報</p>
@@ -119,47 +136,7 @@
                 maxlength="254"
                 autocomplete="username"
             /></label>
-            <div id="registration-passwords">
-              <label
-                >パスワード<span class="password-field"
-                  ><input
-                    name="password"
-                    id="register-password"
-                    type="password"
-                    required=""
-                    minlength="12"
-                    maxlength="128"
-                    autocomplete="new-password"
-                  /><button
-                    type="button"
-                    data-password="register-password"
-                    class="password-toggle"
-                    aria-pressed="false"
-                  >
-                    表示
-                  </button></span
-                ><small>12文字以上で設定してください。</small></label
-              ><label
-                >パスワード（確認）<span class="password-field"
-                  ><input
-                    name="passwordConfirm"
-                    id="register-password-confirm"
-                    type="password"
-                    required=""
-                    minlength="12"
-                    maxlength="128"
-                    autocomplete="new-password"
-                  /><button
-                    type="button"
-                    data-password="register-password-confirm"
-                    class="password-toggle"
-                    aria-pressed="false"
-                  >
-                    表示
-                  </button></span
-                ></label
-              >
-            </div>
+
             <label class="auth-confirm-label"
               ><input name="confirmed" type="checkbox" required="" /><span
                 >このクリニックの担当者として申請します。所属確認・管理者承認後に利用可能になることを確認しました。</span
@@ -173,6 +150,9 @@
             >
               利用申請を送信する →
             </button>
+            <p class="auth-footnote">
+              仮パスワードを自動で発行します。初回ログイン後、ご自身のパスワードへ変更してください。
+            </p>
           </form>
         </fieldset>
         <section

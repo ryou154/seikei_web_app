@@ -11,6 +11,7 @@ const {
 const { createPartnerHandler } = require("../clinic-partner-api");
 const { database } = require("./helpers/clinic-partner-memory");
 
+const testService = db => createPartnerService(db,{passwordVerifier:async uid=>({email:db.values.get("clinicPartnerMembers/"+uid).email,passwordUpdatedAt:Date.now()+1000})});
 const identity = { uid: "patient-1", email: "patient@example.com" };
 const staff = { uid: "staff-a", email: "staff@example.com" };
 const date = () => shift(today(), 1);
@@ -42,7 +43,7 @@ async function fixture() {
     publicationStatus: "published",
     officialUrl: "https://example.com/b",
   });
-  const service = createPartnerService(db);
+  const service = testService(db);
   await service.apply(staff, {
     clinicName: "クリニックA",
     officialUrl: "https://example.com/a",
@@ -54,6 +55,7 @@ async function fixture() {
     clinicId: "clinic-a",
     confirmed: true,
   });
+  await service.completePasswordChange(staff);
   await service.settings(staff.uid, settings());
   await service.savePatientProfile(identity.uid, {
     name: "利用者1",
@@ -72,7 +74,7 @@ async function fixture() {
 }
 test("signup cannot self-approve or choose clinic access; approval starts with bookings disabled", async () => {
   const db = database(),
-    service = createPartnerService(db);
+    service = testService(db);
   db.values.set("clinics/clinic-a", {
     name: "A",
     publicationStatus: "published",
@@ -105,6 +107,7 @@ test("signup cannot self-approve or choose clinic access; approval starts with b
     clinicId: "clinic-a",
     confirmed: true,
   });
+  await service.completePasswordChange(staff);
   assert.equal(
     (await service.session(staff.uid)).clinic.settings.enabled,
     false,
@@ -168,6 +171,7 @@ test("own-clinic membership and booked-patient grants isolate medical informatio
     clinicId: "clinic-b",
     confirmed: true,
   });
+  await service.completePasswordChange({uid:"staff-b",email:"b@example.com"});
   await service.book(identity, booking(), "request-key-000001");
   await assert.rejects(service.patient("staff-b", identity.uid), {
     status: 404,
@@ -490,4 +494,20 @@ test("clinic profile drafts persist for approved staff without modifying public 
  await assert.rejects(service.profile(staff.uid,unsafe),e=>e.status===400);
  await service.review({uid:"admin"},staff.uid,{status:"revoked",confirmed:true});
  await assert.rejects(service.profile(staff.uid,profile),e=>e.status===403);
+});
+
+test("first-login password gate requires fresh Firebase proof and cannot be cleared by client fields",async()=>{
+ const db=database();let timestamp=0;
+ const service=createPartnerService(db,{passwordVerifier:async()=>({email:staff.email,passwordUpdatedAt:timestamp})});
+ db.values.set("clinics/clinic-a",{name:"A",publicationStatus:"published"});
+ await service.apply(staff,{clinicName:"A",name:"staff",phone:"000",officialUrl:"https://example.com",passwordChangeRequired:false,passwordChangedAt:"2999-01-01"});
+ await service.review({uid:"admin"},staff.uid,{status:"approved",clinicId:"clinic-a",confirmed:true});
+ const m=db.values.get("clinicPartnerMembers/"+staff.uid);assert.equal(m.passwordChangeRequired,true);assert.equal(m.passwordChangedAt,undefined);assert.equal((await service.session(staff.uid)).clinic,null);
+ await assert.rejects(service.profile(staff.uid),e=>e.status===428);await assert.rejects(service.month(staff.uid,today().slice(0,7)),e=>e.status===428);
+ timestamp=Date.parse(m.passwordChangeRequiredAt);
+ const api=createPartnerHandler({service,authenticate:async()=>staff});const req=new EventEmitter();req.url="/api/partner/password/complete";req.method="POST";req.headers={};
+ assert.equal((await api(req)).status,428);assert.equal(m.passwordChangeRequired,true);
+ timestamp+=1000;assert.equal((await api(req)).status,201);assert.equal((await service.session(staff.uid)).application.passwordChangeRequired,false);assert.ok((await service.session(staff.uid)).clinic);
+ assert.equal(db.values.get("clinicPartnerMembers/"+staff.uid).passwordChangedAt,new Date(timestamp).toISOString());
+ await service.completePasswordChange(staff);await assert.rejects(service.completePasswordChange(identity),e=>e.status===404);
 });

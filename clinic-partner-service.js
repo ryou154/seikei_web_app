@@ -1,5 +1,6 @@
 const { randomUUID, createHash } = require("node:crypto");
 const { defaultProfile, normalizeProfile } = require("./clinic-partner-profile-schema");
+const { passwordState } = require("./clinic-partner-password-state");
 class PartnerError extends Error {
   constructor(message, status = 400) {
     super(message);
@@ -163,7 +164,7 @@ const defaultSettings = () => ({
   closedDates: [],
   services: [],
 });
-function createPartnerService(db) {
+function createPartnerService(db, {passwordVerifier = passwordState} = {}) {
   const ref = (collection, key) => db.collection(collection).doc(id(key));
   const memberRef = (uid) => ref("clinicPartnerMembers", uid);
   const clinicRef = (cid) => ref("clinicPartnerClinics", cid);
@@ -175,6 +176,8 @@ function createPartnerService(db) {
     const value = (await memberRef(uid).get()).data();
     if (value?.status !== "approved" || !value.clinicId)
       fail("クリニック担当者の承認が必要です。", 403);
+    if (value.passwordChangeRequired)
+      fail("初回のパスワード変更が必要です。", 428);
     return value;
   }
   async function context(uid) {
@@ -213,7 +216,7 @@ function createPartnerService(db) {
         ? {
             application: m,
             clinic:
-              m.status === "approved"
+              m.status === "approved" && !m.passwordChangeRequired
                 ? (await clinicRef(m.clinicId).get()).data()
                 : null,
           }
@@ -234,9 +237,27 @@ function createPartnerService(db) {
         const r = memberRef(identity.uid),
           old = (await tx.get(r)).data();
         if (old?.status === "approved") fail("すでに承認されています。", 409);
+        application.passwordChangeRequired = old ? old.passwordChangeRequired === true : true;
+        application.passwordChangeRequiredAt = old?.passwordChangeRequiredAt || application.appliedAt;
+        if (old?.passwordChangedAt) application.passwordChangedAt = old.passwordChangedAt;
         tx.set(r, application);
       });
       return { application };
+    },
+    async completePasswordChange(identity) {
+      const mr = memberRef(identity.uid), m = (await mr.get()).data();
+      if (!m) fail("クリニックの利用申請が見つかりません。", 404);
+      if (!m.passwordChangeRequired) return {passwordChangeRequired:false};
+      const proof = await passwordVerifier(identity.uid);
+      return db.runTransaction(async tx => {
+        const current = (await tx.get(mr)).data();
+        if (!current) fail("利用申請を確認してください。", 409);
+        if (!current.passwordChangeRequired) return {passwordChangeRequired:false};
+        if (proof.email !== identity.email || proof.email !== current.email || !Number.isFinite(proof.passwordUpdatedAt) || proof.passwordUpdatedAt <= Date.parse(current.passwordChangeRequiredAt))
+          fail("新しいパスワードへの変更を確認できません。変更後に再試行してください。", 428);
+        tx.update(mr,{passwordChangeRequired:false,passwordChangedAt:new Date(proof.passwordUpdatedAt).toISOString()});
+        return {passwordChangeRequired:false};
+      });
     },
     async registeredClinics(keyword = "") {
       const query = text(keyword, 80, "検索語", false).toLowerCase();

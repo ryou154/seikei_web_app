@@ -10,8 +10,15 @@ const {
 } = require("../../clinic-partner-service");
 const { createPartnerHandler } = require("../../clinic-partner-api");
 async function main() {
+  const passwordSetup = process.argv.includes("--password-setup");
+  const passwordTimes = new Map();
   const db = database(),
-    service = createPartnerService(db),
+    service = createPartnerService(db, {
+      passwordVerifier: async (uid) => ({
+        email: uid + "@example.com",
+        passwordUpdatedAt: passwordTimes.get(uid) || 0,
+      }),
+    }),
     root = path.resolve(__dirname, "../..");
   db.values.set("clinics/test-clinic", {
     name: "検証用クリニック（テスト専用）",
@@ -20,7 +27,7 @@ async function main() {
     publicationStatus: "published",
   });
   await service.apply(
-    { uid: "test-staff", email: "staff@example.com" },
+    { uid: "test-staff", email: "test-staff@example.com" },
     {
       clinicName: "検証用クリニック",
       name: "テスト担当者",
@@ -32,6 +39,11 @@ async function main() {
     status: "approved",
     clinicId: "test-clinic",
     confirmed: true,
+  });
+  passwordTimes.set("test-staff", Date.now() + 1);
+  await service.completePasswordChange({
+    uid: "test-staff",
+    email: "test-staff@example.com",
   });
   await service.settings("test-staff", {
     enabled: true,
@@ -54,6 +66,12 @@ async function main() {
       },
     ],
   });
+  if (passwordSetup) {
+    const m = db.values.get("clinicPartnerMembers/test-staff");
+    m.passwordChangeRequired = true;
+    m.passwordChangeRequiredAt = new Date().toISOString();
+    passwordTimes.set("test-staff", 0);
+  }
   const handler = createPartnerHandler({
     service,
     authenticate: async (request) => {
@@ -70,6 +88,11 @@ async function main() {
   const files = new Set([
     "/clinic-partner.html",
     "/clinic-partner.js",
+    "/clinic-partner-profile.js",
+    "/clinic-partner-layout.css",
+    "/clinic-partner-password.html",
+    "/clinic-partner-password.js",
+    "/clinic-partner-password-policy.js",
     "/clinic-reservation.html",
     "/clinic-reservation.js",
     "/clinic-partner-shared.js",
@@ -81,6 +104,16 @@ async function main() {
     .createServer(async (req, res) => {
       try {
         const url = new URL(req.url, "http://localhost");
+        if (
+          passwordSetup &&
+          url.pathname === "/test-only/password-update" &&
+          req.method === "POST"
+        ) {
+          passwordTimes.set("test-staff", Date.now() + 1);
+          res.writeHead(204);
+          res.end();
+          return;
+        }
         if (url.pathname.startsWith("/api/")) {
           const result = await handler(req);
           res.writeHead(result.status, {
@@ -93,7 +126,7 @@ async function main() {
         if (url.pathname === "/auth-core.js") {
           res.writeHead(200, { "Content-Type": "text/javascript" });
           res.end(
-            `const uid=document.body.dataset.clinicAuth==='private'?'test-staff':'test-patient';document.getElementById('app-content').hidden=false;document.getElementById('auth-status').textContent='隔離テスト環境（実データ未接続）';window.AppAuth={uid,email:uid+'@example.com',ready:Promise.resolve(true),logout:async()=>{},fetch:(url,options={})=>{const headers=new Headers(options.headers);headers.set('Authorization','Bearer '+uid);return fetch(url,{...options,headers});}};`,
+            `const uid=document.body.dataset.clinicAuth==='private'?'test-staff':'test-patient';document.getElementById('app-content').hidden=false;document.getElementById('auth-status').textContent='隔離テスト環境（実データ未接続）';window.AppAuth={currentUser:{uid,email:uid+'@example.com',getIdToken:async()=>uid},firebaseAuth:{},firebaseSdk:{EmailAuthProvider:{credential:(email,password)=>({email,password})},reauthenticateWithCredential:async()=>{},updatePassword:async(user,password)=>{if(password.length<12)throw Error("Test password too short");await fetch("/test-only/password-update",{method:"POST"});}},uid,email:uid+'@example.com',ready:Promise.resolve(true),logout:async()=>{},fetch:(url,options={})=>{const headers=new Headers(options.headers);headers.set('Authorization','Bearer '+uid);return fetch(url,{...options,headers});}};`,
           );
           return;
         }

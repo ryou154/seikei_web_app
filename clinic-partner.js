@@ -44,6 +44,10 @@ async function start() {
   try {
     const result = await api("/api/partner/session");
     if (version !== generation || !current(uid)) return;
+    if (result.application?.passwordChangeRequired) {
+      location.replace("clinic-partner-password.html");
+      return;
+    }
     $("auth-status").textContent = "";
     clinic = result.clinic;
     const approved =

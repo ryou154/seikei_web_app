@@ -73,6 +73,8 @@ function createPartnerHandler({
         method = request.method;
       if (method === "GET" && p === "/api/partner/session")
         data = await service.session(identity.uid);
+      else if (method === "POST" && p === "/api/partner/password/complete")
+        data = await service.completePasswordChange(identity);
       else if (p === "/api/partner/profile" && method === "GET")
         data = await service.profile(identity.uid);
       else if (p === "/api/partner/profile" && method === "PUT")

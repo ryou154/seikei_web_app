@@ -1,5 +1,6 @@
 import "./auth-core.js";
 import { $, api } from "./clinic-partner-shared.js";
+import { temporaryPassword } from "./clinic-partner-password-policy.js";
 import {
   sendClinicLoginLink,
   finishClinicEmailLink,
@@ -49,9 +50,6 @@ function renderAccount() {
     const form = $("partner-register-form");
     form.elements.email.value = user.email;
     form.elements.email.readOnly = true;
-    $("registration-passwords").hidden = true;
-    form.elements.password.required = false;
-    form.elements.passwordConfirm.required = false;
     $("register-submit").textContent =
       "このアカウントでクリニック利用を申請する";
     try {
@@ -192,14 +190,14 @@ $("partner-register-form")?.addEventListener("submit", async (event) => {
   submit.disabled = true;
   try {
     if (!auth().currentUser) {
-      if (form.elements.password.value !== form.elements.passwordConfirm.value)
-        throw Error("確認用パスワードが一致していません。");
+      const provisional = temporaryPassword();
       await auth().firebaseSdk.createUserWithEmailAndPassword(
         auth().firebaseAuth,
         form.elements.email.value.trim(),
-        form.elements.password.value,
+        provisional,
       );
-      clearPasswords();
+      $("issued-temporary-password").value = provisional;
+      $("temporary-password-panel").hidden = false;
     }
     const user = auth().currentUser;
     sessionStorage.setItem(
@@ -226,6 +224,11 @@ $("partner-register-form")?.addEventListener("submit", async (event) => {
   } finally {
     submit.disabled = false;
   }
+});
+window.addEventListener("pagehide", () => {
+  if ($("issued-temporary-password")) $("issued-temporary-password").value = "";
+  if ($("temporary-password-panel"))
+    $("temporary-password-panel").hidden = true;
 });
 $("send-verification").addEventListener("click", async () => {
   try {
