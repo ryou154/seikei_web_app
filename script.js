@@ -1160,8 +1160,11 @@ simulateButton.addEventListener("click", async () => {
       .map((option) => option.textContent.trim())
       .join("、");
     const rawRequest = [requestTextInput.value.trim(), selectedIdealText, selectedDetailText].filter(Boolean).join("、");
-    const requestValidation = window.InputGuard?.validateAestheticRequest(rawRequest)
-      || { ok: true, sanitized: rawRequest };
+    const hasStructuredRequest = Boolean(selectedIdealText || selectedDetailText);
+    const requestValidation = hasStructuredRequest
+      ? { ok: true, sanitized: rawRequest }
+      : window.InputGuard?.validateAestheticRequest(rawRequest)
+        || { ok: true, sanitized: rawRequest };
     if (!requestValidation.ok) {
       throw new Error(requestValidation.message);
     }
