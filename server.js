@@ -617,7 +617,7 @@ function serveStatic(request, response) {
     }
 
     const servedContent = urlPath === "/chat.html"
-      ? content.toString().replace('href="chat.css"', 'href="chat.css?v=chat-latest"').replace('src="chat.js"', 'src="chat.js?v=chat-latest"')
+      ? content.toString().replace('href="chat.css"', 'href="chat.css?v=chat-20261201-2"').replace('src="chat.js"', 'src="chat.js?v=chat-20261201-2"')
       : content;
     response.writeHead(200, {
       "Content-Type": mimeTypes[path.extname(filePath)] || "application/octet-stream",
