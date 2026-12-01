@@ -41,13 +41,14 @@
 .chat-safety, #chat-access-note { margin: 12px 0; font-size: 12px; }
 .chat-messages { min-height: 330px; max-height: none; overflow: visible; padding: 24px 0; border: 0; border-radius: 0; background: transparent; }
 .chat-messages { align-content: start; }
+.chat-messages:has(.chat-message-welcome) { display: flex; flex-direction: column; justify-content: center; }
 .chat-messages .chat-generating-status { margin: 8px 0 0; color: var(--muted); font-size: 14px; }
 .chat-messages .chat-generating-status:empty { display: none; }
 .chat-message { max-width: 82%; padding: 13px 17px; border-radius: 16px; }
 .chat-message { align-self: start; height: fit-content; }
 .chat-message-assistant { background: transparent; border: 0; padding-left: 0; }
 .chat-message-user { background: #e8f2ff; color: #173c4e; border-radius: 16px; }
-.chat-message-welcome { width: 100%; max-width: 100%; padding: 80px 20px; text-align: center; color: var(--muted); }
+.chat-message-welcome { width: 100%; max-width: 100%; padding: 20px; text-align: center; color: var(--muted); }
 .chat-heading-line { display: block; margin: 14px 0 6px; color: #173c4e; font-size: 1.08em; }
 .quick-prompts { margin: 0 0 12px; }
 .quick-prompts button { background: transparent; }
