@@ -1637,21 +1637,42 @@ async function generateDirectionalAfterImages(result, frontImage) {
   if (!isPaidPlan() || result.profile.imageEngine !== "gemini") return generated;
 
   const entries = [];
+  const total = directions.length;
+  let completed = 1;
+  setSimulationStatus(`ただいま生成しています… ${completed}/${total}方向（${Math.round(completed / total * 100)}%）`);
   for (const direction of directions.slice(1)) {
+    setSimulationStatus(`ただいま生成しています… ${completed + 1}/${total}方向（${Math.round((completed + 1) / total * 100)}%）`);
+    const scanViews = result.faceAnalysis?.scan?.views || {};
+    const directionViews = Object.fromEntries(
+      ["front", direction].filter((key) => scanViews[key]).map((key) => [key, scanViews[key]])
+    );
+    const directionResult = {
+      ...result,
+      faceAnalysis: {
+        ...result.faceAnalysis,
+        scan: { ...result.faceAnalysis?.scan, views: directionViews }
+      }
+    };
     try {
-      const directionalResult = await createGeminiAfterImage(result, frontImage, direction);
+      const directionalResult = await createGeminiAfterImage(directionResult, frontImage, direction);
       entries.push([direction, directionalResult.image]);
+      completed += 1;
+      setSimulationStatus(`生成中… ${completed}/${total}方向（${Math.round(completed / total * 100)}%）`);
     } catch (error) {
       console.error(`Directional simulation failed (${direction})`, error);
       // Avoid losing a side view because several large Gemini requests were
       // sent at once. Retry once after the previous request has settled.
       try {
         await new Promise((resolve) => setTimeout(resolve, 500));
-        const retryResult = await createGeminiAfterImage(result, frontImage, direction);
+        const retryResult = await createGeminiAfterImage(directionResult, frontImage, direction);
         entries.push([direction, retryResult.image]);
+        completed += 1;
+        setSimulationStatus(`生成中… ${completed}/${total}方向（${Math.round(completed / total * 100)}%）`);
       } catch (retryError) {
         console.error(`Directional simulation retry failed (${direction})`, retryError);
         entries.push([direction, null]);
+        completed += 1;
+        setSimulationStatus(`一部の生成に失敗しました… ${completed}/${total}方向（${Math.round(completed / total * 100)}%）`);
       }
     }
   }
