@@ -1986,4 +1986,3 @@ body[data-auth-page="register"] .auth-buttons { align-items: center; }
 @media(max-width:600px) { .login-page .clinic-entry-bubble { margin:26px 12px 28px; padding:20px; } .login-page .clinic-entry-bubble nav { grid-template-columns:1fr; gap:9px; } }
 
 .login-page .navigation-prompts { position:static; width:calc(100% - 24px); max-width:560px; margin:0 auto 24px; flex-direction:row; justify-content:flex-end; align-items:center; }
-
