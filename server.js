@@ -9,22 +9,23 @@ const { createImageService } = require("./image-store");
 const { createAccountDeleteHandler } = require("./account-delete");
 const { createClinicStore, createClinicHandler } = require("./clinic-store");
 const { createClinicAdminStore, createClinicAdminHandler, requireAdmin } = require("./clinic-admin");
-const { createAdminSettingsStore } = require("./admin-settings");
+const { createAdminUsersHandler } = require("./admin-users");
 const { INQUIRY_CATEGORIES, createInquiryStore, clean, normalizeCategory } = require("./inquiry-store");
 const { BillingUsageError, createBillingUsageService } = require("./billing-usage");
+const { getPlanPolicy, canUseChat } = require("./plan-policy");
 const { createPlanAdminHandler } = require("./admin-plan-store");
 const firebaseConfig = require("./firebase-config");
 const firestore = new Firestore({ projectId: process.env.FIREBASE_PROJECT_ID || firebaseConfig.projectId, databaseId: "(default)" });
 const accountDatabase = createStore(firestore);
 const clinicDatabase = createClinicStore(firestore);
 const clinicAdminDatabase = createClinicAdminStore(firestore);
-const adminSettingsDatabase = createAdminSettingsStore(firestore);
 const inquiryDatabase = createInquiryStore(firestore);
 const imageService = createImageService({ historyStore: accountDatabase });
 const handleAccount = createAccountHandler({ getStore: () => accountDatabase, deleteImages: imageService.deleteHistories });
 const handleAccountDelete = createAccountDeleteHandler({ getStore: () => accountDatabase });
 const handleClinics = createClinicHandler({ getStore: () => clinicDatabase });
 const handleClinicAdmin = createClinicAdminHandler({ getStore: () => clinicAdminDatabase });
+const handleAdminUsers = createAdminUsersHandler({ authenticate: (request) => requireAdmin(request, authorize), firestore, inquiries: inquiryDatabase });
 const billingUsage = createBillingUsageService({
   createClient: (config) => new BigQuery({ projectId: config.billingProjectId })
 });
@@ -92,18 +93,9 @@ const server = http.createServer(async (request, response) => {
       sendJson(response, result.status, result.data);
       return;
     }
-    if (request.url === "/api/admin/settings" && (request.method === "GET" || request.method === "PUT")) {
-      const adminIdentity = await requireAdmin(request, authorize);
-      if (request.method === "GET") {
-        sendJson(response, 200, await adminSettingsDatabase.get());
-      } else {
-        const body = await readJsonBody(request);
-        if (!Array.isArray(body.blockedWords)) return sendJson(response, 400, { error: "禁止ワードを確認してください。" });
-        if (body.blockedWords.length > 200 || body.blockedWords.some((word) => typeof word !== "string" || word.trim().length > 100)) {
-          return sendJson(response, 400, { error: "禁止ワードは200件以内、1件100文字以内で入力してください。" });
-        }
-        sendJson(response, 200, await adminSettingsDatabase.saveBlockedWords(body.blockedWords, adminIdentity.email));
-      }
+    if (/^\/api\/admin\/users(?:\?|\/|$)/.test(request.url)) {
+      const result = await handleAdminUsers(request);
+      sendJson(response, result.status, result.data);
       return;
     }
     if (request.method === "GET" && request.url === "/api/contact") {
@@ -170,6 +162,11 @@ const server = http.createServer(async (request, response) => {
       await handleGeminiEdit(request, response);
       return;
     }
+    if (request.method === "POST" && request.url === "/api/gemini-chat") {
+      await authorize(request);
+      await handleGeminiChat(request, response);
+      return;
+    }
 
     if (request.method === "GET") {
       serveStatic(request, response);
@@ -195,13 +192,6 @@ async function handleGeminiEdit(request, response) {
   }
 
   const body = await readJsonBody(request);
-  const blockedWords = (await adminSettingsDatabase.get()).blockedWords || [];
-  const requestText = JSON.stringify(body).toLocaleLowerCase("ja-JP");
-  const blockedWord = blockedWords.find((word) => requestText.includes(String(word).toLocaleLowerCase("ja-JP")));
-  if (blockedWord) {
-    sendJson(response, 400, { error: "入力内容に使用できない言葉が含まれています。" });
-    return;
-  }
   const image = parseDataUrl(body.image);
   const scanReferences = Array.isArray(body.scanReferences)
     ? body.scanReferences.slice(0, 61).map((reference) => ({
@@ -247,6 +237,53 @@ async function handleGeminiEdit(request, response) {
     error: errors.at(-1)?.message || "Gemini画像生成に失敗しました。",
     detail: errors.map((error) => error.message).filter(Boolean).join(" / ")
   });
+}
+
+async function handleGeminiChat(request, response) {
+  const planType = request.headers["x-meylon-plan"] || "free";
+  if (!canUseChat(planType, 0)) return sendJson(response, 403, { error: "チャット相談は有料プランまたは無料トライアルで利用できます。" });
+  if (!apiKey) return sendJson(response, 500, { error: "GEMINI_API_KEY が設定されていません。" });
+  const body = await readJsonBody(request);
+  const messages = Array.isArray(body.messages) ? body.messages.slice(-12) : [];
+  if (!messages.length || messages.some((item) => typeof item?.text !== "string" || item.text.trim().length > 2000)) {
+    return sendJson(response, 400, { error: "相談内容を確認してください。" });
+  }
+  const prompt = [
+    "あなたは美容医療・美容整形に関する情報整理を支援するチャットボットです。",
+    "診断、治療の断定、効果の保証、緊急時の判断は行わず、医師への相談を促してください。",
+    "ユーザーの希望を整理し、確認すべき施術候補、一般的な注意点、医師に聞く質問を日本語で簡潔に案内してください。",
+    "ユーザーが施術を希望しても、このチャットだけでシミュレーションを実行せず、必要なら候補を提示して確認を求めてください。",
+    `会話:\n${messages.map((item) => `${item.role === "user" ? "ユーザー" : "アシスタント"}: ${item.text.trim()}`).join("\n")}`
+  ].join("\n");
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 45000);
+  try {
+    const result = await fetch("https://generativelanguage.googleapis.com/v1beta/interactions", {
+      method: "POST",
+      headers: { "x-goog-api-key": apiKey, "Content-Type": "application/json" },
+      body: JSON.stringify({ model: "gemini-3.8-flash", input: prompt }),
+      signal: controller.signal
+    });
+    const data = await result.json().catch(() => ({}));
+    if (!result.ok) return sendJson(response, result.status, { error: data?.error?.message || "チャット相談の生成に失敗しました。" });
+    let completed = data;
+    for (let attempt = 0; attempt < 45 && completed?.status === "in_progress"; attempt += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      const poll = await fetch(`https://generativelanguage.googleapis.com/v1beta/interactions/${encodeURIComponent(data.id)}`, {
+        headers: { "x-goog-api-key": apiKey }, signal: controller.signal
+      });
+      completed = await poll.json().catch(() => ({}));
+      if (!poll.ok) return sendJson(response, poll.status, { error: completed?.error?.message || "チャット相談の結果を取得できませんでした。" });
+    }
+    if (completed?.status === "in_progress") return sendJson(response, 504, { error: "チャット相談の生成に時間がかかっています。もう一度お試しください。" });
+    if (completed?.status === "failed") return sendJson(response, 502, { error: "チャット相談の生成に失敗しました。" });
+    const texts = [];
+    collectGeminiText(completed, texts);
+    const message = texts.join("\n").trim();
+    return sendJson(response, 200, { message: message || "回答を生成できませんでした。もう一度お試しください。" });
+  } catch (error) {
+    return sendJson(response, error.name === "AbortError" ? 504 : 502, { error: "チャット相談がタイムアウトしました。少し時間を置いて再試行してください。" });
+  } finally { clearTimeout(timeoutId); }
 }
 
 async function requestGeminiImage({ model, prompt, image, referenceImages = [], aspectRatio }) {
@@ -382,6 +419,17 @@ function collectGeminiText(value, texts) {
   }
 
   if (typeof value === "object") {
+    if (typeof value.output_text === "string" && value.output_text.trim()) {
+      texts.push(value.output_text.trim());
+    }
+    if (Array.isArray(value.steps)) {
+      for (const step of value.steps) {
+        if (step?.type !== "model_output") continue;
+        for (const part of step.content || []) {
+          if (typeof part?.text === "string" && part.text.trim()) texts.push(part.text.trim());
+        }
+      }
+    }
     for (const [key, child] of Object.entries(value)) {
       if (/text|message|reason|finish|blocked|safety|detail/i.test(key)) {
         collectGeminiText(child, texts);
@@ -479,7 +527,7 @@ function buildGeminiPrompt(body, options = {}) {
     "The first uploaded image is the canonical generated front After image. Preserve its identity, hairstyle, skin tone, facial proportions, and every requested aesthetic change exactly; do not redesign the face for another view. Any following reference images are the user's silent multi-angle scan and must be used only to estimate the same person's head direction, visible contour, nose projection, lips, jawline, and proportions. Never copy their Before appearance over the canonical After image and never change the person.",
     viewDirectionGuide,
     "Preserve natural human anatomy and realistic skin texture.",
-    "Make the result look like a realistic three-dimensional facial render: preserve visible depth in the nose bridge and tip, eyelids, brow ridge, cheekbones, lips, chin, and jawline. Use natural directional light, soft occlusion, and gentle cast shadows so the face reads as volumetric rather than a flat 2D overlay. Do not use an illustration, cartoon, plastic, or mannequin look.",
+    "Make the result look like a realistic photograph: preserve visible depth in the nose bridge and tip, eyelids, brow ridge, cheekbones, lips, chin, and jawline. Use natural directional light, soft occlusion, and gentle cast shadows so the face reads as volumetric rather than a flat 2D overlay. Do not use an illustration, cartoon, plastic, or mannequin look.",
     `Style: ${labels.style || "natural"}. Eyes: ${labels.eye || "natural"}. Nose: ${labels.nose || "natural"}. Face: ${labels.face || "natural"}. Mouth: ${labels.mouth || "no change"}. Forehead: ${labels.forehead || "no change"}.`,
     detailGuide,
     `User request: ${requestText}. Additional free-form fine-detail request: ${body.profile?.detailFreeText || "none"}. Strength: ${strength}%.`,
@@ -535,8 +583,8 @@ function serveStatic(request, response) {
   const latestLogoFile = decodeURIComponent("/%E3%83%AD%E3%82%B4%E6%9C%80%E6%96%B0%E7%89%88.png");
   const publicFiles = new Set([
     "/", "/index.html", "/login.html", "/home.html", "/home.js", "/home.css", "/app.html", "/mypage.html", "/mypage.js", "/mypage-model.js", "/mypage.css", "/style.css", "/script.js", "/auth-client.js", "/auth-core.js", "/login-page.js",
-    "/account-data.js", "/face-analysis.js", "/face-3d-viewer.js", "/input-guard.js", "/simulation-adjustments.js", "/history.html", "/history-page.js", "/history-page.css", "/register.html", "/reset-password.html", "/help.html", "/help.js", "/help.css", "/admin-clinics.html", "/admin-clinics.js", "/admin-clinics.css", "/data/clinics.js", "/data/clinic-details.js",
-    "/navigation.js", "/navigation.css", "/profile-edit.html", "/profile-edit.js", "/assets/scan-audio/start.mp3", "/assets/scan-audio/front.mp3", "/assets/scan-audio/left (2).mp3", "/assets/scan-audio/right (2).mp3", "/assets/scan-audio/up (2).mp3", "/assets/scan-audio/down.mp3", "/assets/scan-audio/retry.mp3", "/assets/scan-audio/move-closer.mp3", "/assets/scan-audio/move-away.mp3", "/assets/scan-audio/adjust-left.mp3", "/assets/scan-audio/adjust-right.mp3", "/assets/scan-audio/adjust-up.mp3", "/assets/scan-audio/adjust-down.mp3", "/admin/", "/admin/index.html", "/admin/clinics.html", "/admin/api-usage.html", "/admin/api-usage.js", "/admin/blocked-words.html", "/admin/inquiries.html", "/admin/inquiries.js", "/admin/plans.html", "/admin/plans.js", "/admin/sales.html", "/admin/sales.js", "/admin/admin.js", "/admin/admin.css", "/admin/sidebar.js", logoFile, latestLogoFile
+    "/clinics.html", "/clinic-search.js", "/clinic-search.css", "/account-data.js", "/face-analysis.js", "/input-guard.js", "/simulation-adjustments.js", "/history.html", "/history-page.js", "/history-page.css", "/register.html", "/reset-password.html", "/help.html", "/help.js", "/help.css", "/admin-clinics.html", "/admin-clinics.js", "/admin-clinics.css", "/data/clinics.js", "/data/clinic-details.js", "/chat.css",
+    "/navigation.js", "/navigation.css", "/profile-edit.html", "/profile-edit.js", "/chat.html", "/chat.js", "/plans.html", "/plans.js", "/plan-policy.js", "/assets/scan-audio/start.mp3", "/assets/scan-audio/front.mp3", "/assets/scan-audio/left (2).mp3", "/assets/scan-audio/right (2).mp3", "/assets/scan-audio/up (2).mp3", "/assets/scan-audio/down.mp3", "/assets/scan-audio/retry.mp3", "/assets/scan-audio/move-closer.mp3", "/assets/scan-audio/move-away.mp3", "/assets/scan-audio/adjust-left.mp3", "/assets/scan-audio/adjust-right.mp3", "/assets/scan-audio/adjust-up.mp3", "/assets/scan-audio/adjust-down.mp3", "/admin/", "/admin/index.html", "/admin/plans.html", "/admin/plans.js", "/admin/sales.html", "/admin/sales.js", "/admin/clinics.html", "/admin/users.html", "/admin/users.js", "/admin/api-usage.html", "/admin/api-usage.js", "/admin/inquiries.html", "/admin/inquiries.js", "/admin/admin.js", "/admin/admin.css", "/admin/sidebar.js", logoFile, latestLogoFile
   ]);
   if (!publicFiles.has(urlPath)) {
     response.writeHead(404);
@@ -549,7 +597,7 @@ function serveStatic(request, response) {
       ? "admin/index.html"
       : urlPath === "/admin/clinics.html"
         ? "admin-clinics.html"
-        : urlPath === "/admin/api-usage.html" || urlPath === "/admin/blocked-words.html"
+        : urlPath === "/admin/api-usage.html" || urlPath === "/admin/users.html"
           ? urlPath.replace(/^[/\\]+/, "")
       : urlPath.replace(/^[/\\]+/, "");
   const safePath = path.normalize(relativePath).replace(/^(\.\.[/\\])+/, "");
