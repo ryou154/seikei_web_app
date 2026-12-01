@@ -50,7 +50,7 @@
 .chat-message-assistant { background: transparent; border: 0; padding-left: 0; }
 .chat-message-user { background: #e8f2ff; color: #173c4e; border-radius: 16px; }
 .chat-message-welcome { position: relative; isolation: isolate; width: 100%; max-width: 100%; padding: 42px 20px; text-align: center; color: var(--muted); }
-.chat-message-welcome::before { content: ""; position: absolute; z-index: -1; inset: 50% auto auto 50%; width: 170px; height: 170px; transform: translate(-50%, -50%); background: url("ロゴ最新版.png") center/contain no-repeat; opacity: .08; }
+.chat-message-welcome::before { content: ""; position: absolute; z-index: -1; inset: 50% auto auto 50%; width: 190px; height: 190px; transform: translate(-50%, -50%); background: url("ロゴ最新版.png") center/contain no-repeat; opacity: .11; }
 .chat-heading-line { display: block; margin: 14px 0 6px; color: #173c4e; font-size: 1.08em; }
 .quick-prompts { margin: 0 0 12px; }
 .quick-prompts button { background: transparent; }
