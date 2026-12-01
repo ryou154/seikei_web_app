@@ -1154,7 +1154,12 @@ simulateButton.addEventListener("click", async () => {
     const selectedDetailText = [...document.querySelectorAll('input[name="detail-option"]:checked')]
       .map((input) => input.closest("label")?.textContent?.trim() || input.value)
       .join("、");
-    const rawRequest = [requestTextInput.value.trim(), selectedDetailText].filter(Boolean).join("、");
+    const selectedIdealText = [styleSelect, eyeSelect, noseSelect, faceSelect, mouthSelect, foreheadSelect]
+      .map((select) => select?.selectedOptions?.[0])
+      .filter((option) => option && option.value && option.value !== "none")
+      .map((option) => option.textContent.trim())
+      .join("、");
+    const rawRequest = [requestTextInput.value.trim(), selectedIdealText, selectedDetailText].filter(Boolean).join("、");
     const requestValidation = window.InputGuard?.validateAestheticRequest(rawRequest)
       || { ok: true, sanitized: rawRequest };
     if (!requestValidation.ok) {
