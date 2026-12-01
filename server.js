@@ -13,6 +13,7 @@ const { createAdminUsersHandler } = require("./admin-users");
 const { INQUIRY_CATEGORIES, createInquiryStore, clean, normalizeCategory } = require("./inquiry-store");
 const { BillingUsageError, createBillingUsageService } = require("./billing-usage");
 const { getPlanPolicy, canUseChat } = require("./plan-policy");
+const { completeImageInteraction } = require("./gemini-interactions");
 const { createPlanAdminHandler } = require("./admin-plan-store");
 const firebaseConfig = require("./firebase-config");
 const firestore = new Firestore({ projectId: process.env.FIREBASE_PROJECT_ID || firebaseConfig.projectId, databaseId: "(default)" });
@@ -204,8 +205,7 @@ async function handleGeminiEdit(request, response) {
   const aspectRatio = normalizeAspectRatio(body.aspectRatio);
   const attempts = [
     { model: "gemini-3.1-flash-image", prompt },
-    { model: "gemini-3.1-flash-image", prompt: retryPrompt },
-    { model: "gemini-2.5-flash-image", prompt: retryPrompt }
+    { model: "gemini-3.1-flash-image", prompt: retryPrompt }
   ];
   const errors = [];
 
@@ -288,7 +288,7 @@ async function handleGeminiChat(request, response) {
 
 async function requestGeminiImage({ model, prompt, image, referenceImages = [], aspectRatio }) {
   const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 160000);
+  const timeoutId = setTimeout(() => controller.abort(), 110000);
 
   try {
     const geminiResponse = await fetch(
@@ -321,7 +321,7 @@ async function requestGeminiImage({ model, prompt, image, referenceImages = [], 
       }
     );
 
-    const data = await geminiResponse.json().catch(() => ({}));
+    let data = await geminiResponse.json().catch(() => ({}));
 
     if (!geminiResponse.ok) {
       return {
@@ -333,6 +333,8 @@ async function requestGeminiImage({ model, prompt, image, referenceImages = [], 
         }
       };
     }
+
+    data = await completeImageInteraction(data, { apiKey, signal: controller.signal });
 
     const outputImage = extractGeminiImage(data);
 
@@ -355,12 +357,15 @@ async function requestGeminiImage({ model, prompt, image, referenceImages = [], 
         status: 504,
         error: {
           status: 504,
-          message: "Gemini画像生成が約5分以内に完了しませんでした。画像を小さくするか、少し時間を置いて再実行してください。"
+          message: "Gemini画像生成が110秒以内に完了しませんでした。少し時間を置いて再実行してください。"
         }
       };
     }
-
-    throw error;
+    return {
+      ok: false,
+      status: error.status || 502,
+      error: { status: error.status || 502, message: error.message || "Gemini画像生成に失敗しました。" }
+    };
   } finally {
     clearTimeout(timeoutId);
   }
@@ -456,6 +461,10 @@ function buildGeminiPrompt(body, options = {}) {
     down: "View direction: keep the same person and turn the face slightly downward, showing a natural downward-looking view."
   };
   const viewDirectionGuide = viewDirectionGuides[body.viewDirection] || viewDirectionGuides.front;
+  const referenceDirections = [...new Set((body.scanReferences || []).map((item) => clean(item?.direction, 20)).filter(Boolean))];
+  const referenceGuide = referenceDirections.length
+    ? `The following reference images are in this exact order: ${referenceDirections.join(", ")}. Use only the image labeled ${body.viewDirection || "front"} to match the requested pose; use front only to preserve identity.`
+    : "No directional scan reference images are available; use the canonical image for pose and identity.";
   const detailInstructions = {
     "shorten-face": "make the face look slightly shorter vertically while keeping natural facial proportions",
     "slim-cheeks": "make the cheeks look subtly slimmer",
@@ -524,7 +533,8 @@ function buildGeminiPrompt(body, options = {}) {
     "This is a non-medical aesthetic visualization for a school demo, not a diagnosis or treatment recommendation.",
     genderGuide,
     "Keep the same person and realistic identity. Preserve the original camera distance, crop, framing, head size, hairstyle, clothes, lighting, and visible background. Keep the full head, hair, chin, neck, and the same amount of shoulders visible. For a directional view, change only the head direction requested below while keeping the framing consistent. Never zoom in, crop closer, enlarge the face, or cut off any part that was visible in the input.",
-    "The first uploaded image is the canonical generated front After image. Preserve its identity, hairstyle, skin tone, facial proportions, and every requested aesthetic change exactly; do not redesign the face for another view. Any following reference images are the user's silent multi-angle scan and must be used only to estimate the same person's head direction, visible contour, nose projection, lips, jawline, and proportions. Never copy their Before appearance over the canonical After image and never change the person.",
+    "The first uploaded image is the canonical generated front After image. Preserve its identity, hairstyle, skin tone, facial proportions, and every requested aesthetic change exactly; do not redesign the face for another view. Following reference images are the user's own scan and are only pose/shape references; never copy their Before appearance over the canonical After image.",
+    referenceGuide,
     viewDirectionGuide,
     "Preserve natural human anatomy and realistic skin texture.",
     "Make the result look like a realistic photograph: preserve visible depth in the nose bridge and tip, eyelids, brow ridge, cheekbones, lips, chin, and jawline. Use natural directional light, soft occlusion, and gentle cast shadows so the face reads as volumetric rather than a flat 2D overlay. Do not use an illustration, cartoon, plastic, or mannequin look.",
