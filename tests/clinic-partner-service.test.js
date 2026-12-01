@@ -86,11 +86,15 @@ test("signup cannot self-approve or choose clinic access; approval starts with b
     officialUrl: "https://example.com",
     status: "approved",
     clinicId: "clinic-a",
+    address: "  テスト住所1-2-3 テストビル4階  ",
+    postalCode: "５３０－００１７",
   });
   assert.equal(
     (await service.session(staff.uid)).application.status,
     "pending",
   );
+  assert.equal((await service.session(staff.uid)).application.address,"テスト住所1-2-3 テストビル4階");
+  assert.equal((await service.session(staff.uid)).application.postalCode,"5300017");
   await assert.rejects(service.month(staff.uid, today().slice(0, 7)), {
     status: 403,
   });

@@ -92,6 +92,8 @@ async function applySaved() {
     method: "POST",
     body: {
       clinicName: form.elements.clinicName.value,
+      address: form.elements.address.value,
+      postalCode: form.elements.postalCode.value,
       officialUrl: form.elements.officialUrl.value,
       phone: form.elements.phone.value,
       name: form.elements.name.value,
@@ -228,6 +230,8 @@ $("partner-register-form")?.addEventListener("submit", async (event) => {
         uid: user.uid,
         application: {
           clinicName: form.elements.clinicName.value,
+          address: form.elements.address.value,
+          postalCode: form.elements.postalCode.value,
           officialUrl: form.elements.officialUrl.value,
           phone: form.elements.phone.value,
           name: form.elements.name.value,

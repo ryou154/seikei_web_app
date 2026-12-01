@@ -223,10 +223,14 @@ function createPartnerService(db, {passwordVerifier = passwordState} = {}) {
         : { application: null, clinic: null };
     },
     async apply(identity, body) {
+      const postalCode = text(body.postalCode ?? "",12,"郵便番号",false).replace(/[０-９]/g,c=>String.fromCharCode(c.charCodeAt(0)-0xfee0)).replace(/^〒\s*/,"").replace(/[\s\-－ー‐‑–—]/g,"");
+      if (postalCode && !/^\d{7}$/.test(postalCode)) fail("郵便番号は7桁で入力してください。");
       const application = {
         uid: identity.uid,
         email: identity.email,
         clinicName: text(body.clinicName, 150, "クリニック名"),
+        address: text(body.address ?? "",300,"クリニックの住所",false),
+        postalCode,
         name: text(body.name, 100, "担当者名"),
         phone: text(body.phone, 30, "電話番号"),
         officialUrl: https(body.officialUrl),
@@ -312,7 +316,8 @@ function createPartnerService(db, {passwordVerifier = passwordState} = {}) {
           tx.set(clinicRef(cid), {
             id: cid,
             name: publicClinic.name,
-            address: publicClinic.address || "",
+            address: publicClinic.address || m.address || "",
+            postalCode: publicClinic.postalCode || m.postalCode || "",
             officialUrl: publicClinic.officialUrl || m.officialUrl,
             phone: publicClinic.phone || m.phone,
             status: "active",

@@ -7,6 +7,7 @@
     <link rel="stylesheet" href="clinic-portal-demo.css" />
     <link rel="stylesheet" href="clinic-partner-auth-demo.css" />
     <script src="clinic-partner-auth-demo.js" defer=""></script>
+    <script type="module" src="clinic-postal-code.js"></script>
   </head>
   <body class="partner-auth-page register-page">
     <aside class="auth-story">
@@ -62,7 +63,7 @@
         <div class="auth-demo-note">
           <b>架空の情報でお試しください</b>
           <p>
-            入力はこの画面内で処理し、実際のアカウント作成・メール送信は行いません。パスワードは保存しません。
+            郵便番号検索を除く入力はこの画面内で処理し、実際のアカウント作成・メール送信は行いません。パスワードは保存しません。
           </p>
         </div>
         <form id="partner-register-form">
@@ -76,6 +77,55 @@
               value="エースクリニック 大阪梅田HEPナビオ院"
               autocomplete="off"
           /></label>
+          <div class="postal-field">
+            <label for="clinic-postal-code">郵便番号</label>
+            <div class="postal-search-row">
+              <input
+                id="clinic-postal-code"
+                name="postalCode"
+                type="text"
+                inputmode="numeric"
+                maxlength="12"
+                autocomplete="postal-code"
+                placeholder="例：530-0017"
+              /><button
+                id="postal-search"
+                type="button"
+                class="button secondary"
+              >
+                住所を検索
+              </button>
+            </div>
+          </div>
+          <p
+            id="postal-search-status"
+            class="postal-search-status"
+            role="status"
+            aria-live="polite"
+          ></p>
+          <label id="postal-candidates-label" hidden=""
+            >該当する住所<select id="postal-candidates"></select></label
+          ><label
+            >クリニックの住所<input
+              id="clinic-address"
+              name="address"
+              type="text"
+              required=""
+              maxlength="300"
+              autocomplete="street-address"
+              placeholder="都道府県から番地・建物名・階数まで"
+          /></label>
+          <p class="auth-footnote">
+            番地・建物名・階数まで入力してください。住所は手入力もできます。
+          </p>
+          <p class="postal-credit">
+            郵便番号検索：<a
+              href="https://zipcloud.ibsnet.co.jp/"
+              target="_blank"
+              rel="noopener noreferrer"
+              >zipcloud</a
+            >
+          </p>
           <p class="auth-section-label">02　担当者情報</p>
           <div class="auth-input-grid">
             <label

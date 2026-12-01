@@ -15,6 +15,7 @@ async function load() {
               el("h2", application.clinicName),
               el("p", `${application.name} ／ ${application.email}`),
               el("p", application.phone),
+              el("p", (application.postalCode ? "〒"+application.postalCode+" " : "") + (application.address || "住所：未登録")),
               el("p", application.officialUrl),
               el("p", "担当者UID：" + application.uid, "muted"),
             );
