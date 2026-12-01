@@ -48,6 +48,9 @@
 .chat-composer-tools button { position: absolute; right: 14px; bottom: 14px; margin: 0; }
 .chat-composer-tools button { border: 0; background: #2f6fc9; color: #fff; box-shadow: 0 4px 12px rgba(47,111,201,.28); }
 .chat-composer-tools button:hover { background: #255eaf; }
+.chat-composer-tools small { position: static; display: block; margin-top: 8px; }
+.chat-composer-tools button { background: #d8f1f5; color: #124f68; box-shadow: 0 4px 12px rgba(55,105,132,.14); }
+.chat-composer-tools button:hover { background: #bde8ef; }
 .chat-composer-tools button { width: 36px; height: 36px; padding: 0; border-radius: 50%; }
 .chat-composer-tools button { position: relative; display: grid; place-items: center; margin-left: auto; font-size: 0; line-height: 0; }
 .chat-composer-tools button::before { margin: 0; }
