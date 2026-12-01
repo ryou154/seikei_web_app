@@ -41,6 +41,12 @@
 .chat-message-assistant p { margin: 0 0 8px; }
 .chat-message-assistant ul { margin: 6px 0 10px 20px; padding: 0; }
 .chat-message-assistant li { margin: 4px 0; }
+.chat-answer-report { display: grid; gap: 10px; max-width: 82%; line-height: 1.7; }
+.chat-answer-report > p { margin: 0 0 4px; }
+.answer-card { display: grid; gap: 3px; padding: 12px 14px; border: 1px solid #cfe6eb; border-radius: 10px; background: #f7fcfd; }
+.answer-card strong { color: #145b73; font-size: 13px; }
+.answer-card span { font-size: 14px; }
+.answer-card-warning { border-color: #ead9b7; background: #fffaf0; }
 .quick-prompts { margin: 0 0 12px; }
 .quick-prompts button { background: transparent; }
 .chat-composer { position: sticky; bottom: 12px; padding: 12px 14px; border-radius: 18px; box-shadow: 0 8px 24px rgba(32, 82, 102, .12); }

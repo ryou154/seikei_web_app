@@ -23,6 +23,14 @@ function formatAssistantText(text) {
     return `<div>${html}</div>`;
   }).join("");
 }
+function addDemoReport() {
+  addMessage("user", "二重や目元の印象を自然に整えたいです。ダウンタイムも気になります。");
+  const report = document.createElement("div");
+  report.className = "chat-answer-report";
+  report.innerHTML = "<p>ご希望を整理しました。自然な変化を重視する場合は、医師に次の点を確認するとよさそうです。</p><div class=\"answer-card\"><strong>相談内容</strong><span>二重・目元 / 自然な印象 / ダウンタイムを抑えたい</span></div><div class=\"answer-card\"><strong>検討候補</strong><span>埋没法など、切開を伴わない方法を候補として相談</span></div><div class=\"answer-card answer-card-warning\"><strong>注意点</strong><span>まぶたの状態によって適した方法や経過は異なります。効果やリスクは医師に確認してください。</span></div><div class=\"answer-card\"><strong>医師に聞くこと</strong><span>希望する二重幅、元に戻る可能性、腫れや内出血の期間</span></div>";
+  messages.append(report);
+  document.getElementById("chat-summary")?.removeAttribute("hidden");
+}
 function addMessage(role, text) { const item = document.createElement("div"); item.className = `chat-message chat-message-${role}`; if (role === "assistant") item.innerHTML = formatAssistantText(text); else item.textContent = text; messages.append(item); messages.scrollTop = messages.scrollHeight; }
 function readImage() { const file = imageInput.files?.[0]; return file ? new Promise((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(reader.result); reader.onerror = reject; reader.readAsDataURL(file); }) : Promise.resolve(null); }
 async function sendChat(event) {
@@ -37,6 +45,7 @@ async function sendChat(event) {
   catch (error) { status.textContent = error.message || "相談に失敗しました。"; }
 }
 addMessage("assistant", "こんにちは。気になる部位や、なりたい印象を教えてください。施術の候補を一緒に整理します。");
+if (new URLSearchParams(location.search).get("demo") === "1") addDemoReport();
 document.querySelectorAll("[data-prompt]").forEach((button) => button.addEventListener("click", () => { input.value = button.dataset.prompt; input.focus(); }));
 document.getElementById("chat-simulate")?.addEventListener("click", () => { location.href = "/app.html#input-title"; });
 document.getElementById("chat-summary-close")?.addEventListener("click", () => { summary.hidden = true; });
