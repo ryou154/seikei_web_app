@@ -44,3 +44,5 @@
 .chat-composer-tools { border-top: 0; padding-top: 4px; }
 .chat-attach span::before { content: "+ "; font-size: 17px; }
 .chat-composer-tools button { width: 36px; height: 36px; padding: 0; border-radius: 50%; }
+.chat-composer-tools button { position: relative; font-size: 0; }
+.chat-composer-tools button::before { content: "✈"; display: block; color: currentColor; font-size: 21px; line-height: 1; transform: rotate(-18deg); }
