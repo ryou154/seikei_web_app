@@ -29,6 +29,11 @@ before(async () => {
   });
 });
 after(() => child?.kill());
+test("removed 3D model pages and reconstruction routes are unavailable", async () => {
+  for (const route of ["/face-3d-lab.html", "/face-3d-viewer.js", "/face-3d-model.js", "/face-3d-canonical.js", "/continuous-face-scan.js", "/face-reconstruction.html", "/api/face-reconstruction/capabilities", "/vendor/three.module.js"]) {
+    assert.equal((await fetch(base + route)).status, 404, route);
+  }
+});
 test("public configuration has only the four browser fields", async () => {
   const response = await fetch(`${base}/api/firebase-config`);
   assert.equal(response.status, 200);
@@ -58,7 +63,7 @@ test("history read, save and deletion reject missing or forged authentication ov
       ["GET", "/api/clinics/clinic-test"],
       ["GET", "/api/admin/session"],
       ["GET", "/api/admin/api-usage"],
-      ["GET", "/api/admin/settings"],
+      ["GET", "/api/admin/users"],
       ["GET", "/api/admin/inquiries"],
       ["GET", "/api/admin/clinics"],
       ["POST", "/api/admin/clinics/discover"],
@@ -95,9 +100,13 @@ test("login page starts locked and public assets are available", async () => {
   const adminIndex = await (await fetch(`${base}/admin/`)).text();
   const adminApiUsage = await (await fetch(`${base}/admin/api-usage.html`)).text();
   const adminApiUsageScript = await (await fetch(`${base}/admin/api-usage.js`)).text();
-  const adminBlockedWords = await (await fetch(`${base}/admin/blocked-words.html`)).text();
+  const adminUsers = await (await fetch(`${base}/admin/users.html`)).text();
+  const adminUsersScript = await (await fetch(`${base}/admin/users.js`)).text();
+  const adminInquiries = await (await fetch(`${base}/admin/inquiries.html`)).text();
   const adminInquiriesScript = await (await fetch(`${base}/admin/inquiries.js`)).text();
   const adminCss = await (await fetch(`${base}/admin/admin.css`)).text();
+  const adminClinicsCss = await (await fetch(`${base}/admin-clinics.css`)).text();
+  const adminSidebarScript = await (await fetch(`${base}/admin/sidebar.js`)).text();
   assert.match(index, /location\.replace\("\/login\.html"\)/);
   assert.match(login, /id="google-login"/);
   assert.match(login, /id="password-reset"/);
@@ -122,25 +131,34 @@ test("login page starts locked and public assets are available", async () => {
   assert.match(adminApiUsage, /id="gemini-cost"/);
   assert.match(adminApiUsage, /id="cloud-run-cost"/);
   assert.match(adminApiUsageScript, /\/api\/admin\/api-usage/);
-  assert.match(adminBlockedWords, /href="inquiries\.html">問い合わせ<\/a>/);
+  assert.match(adminUsers, /アカウント管理/);
+  assert.match(adminUsersScript, /\/api\/admin\/users/);
   assert.match(adminInquiriesScript, /\/api\/admin\/session/);
+  assert.equal((await fetch(`${base}/admin/blocked-words.html`)).status, 404);
+  assert.equal((await fetch(`${base}/api/admin/settings`)).status, 404);
   assert.match(adminCss, /\.admin-dashboard-page[^}]*visibility:\s*hidden/);
+  assert.match(adminCss, /body\.sidebar-open \.admin-sidebar\s*{[^}]*translateX\(0\)/);
+  assert.doesNotMatch(adminClinicsCss, /margin-left:\s*240px/);
+  assert.match(adminSidebarScript, /classList\.toggle\("sidebar-open"/);
+  for (const adminPage of [adminIndex, adminClinics, adminUsers, adminApiUsage, adminInquiries]) {
+    assert.match(adminPage, /id="admin-sidebar-toggle"/);
+    assert.match(adminPage, /class="admin-sidebar"/);
+    assert.match(adminPage, /id="admin-sidebar-overlay"/);
+    assert.match(adminPage, /sidebar\.js/);
+  }
   assert.match(adminClinics, /id="published-prefecture"/);
   assert.match(adminClinics, /公開済みクリニック/);
   assert.doesNotMatch(adminClinics, /id="discover-clinics"/);
   assert.match(adminClinicsScript, /if \(initialized \|\| !window\.AppAuth\?\.uid\) return;/);
-  assert.match(adminClinicsScript, /NATIONWIDE_CONCURRENCY = 5/);
-  assert.match(adminClinicsScript, /updateOneClinic/);
-  assert.match(adminClinicsScript, /isBillingError/);
-  assert.match(adminClinicsScript, /HTTP 402/);
-  assert.match(adminClinicsScript, /serviceFailures >= NATIONWIDE_CONCURRENCY/);
+  assert.match(adminClinicsScript, /api\/admin\/clinics\/extract-html/);
+  assert.doesNotMatch(adminClinicsScript, /extract-official/);
   assert.doesNotMatch(adminClinicsScript, /!content\.hidden/);
   for (const html of [login, home, app, history, mypage]) {
     assert.match(html, /id="common-navigation"/);
     assert.match(html, /src="navigation\.js"/);
     assert.match(html, /href="navigation\.css"/);
   }
-  for (const file of ["/auth-client.js", "/auth-core.js", "/login-page.js", "/account-data.js", "/home.js", "/home.css", "/history-page.js", "/history-page.css", "/script.js", "/style.css", "/navigation.js", "/navigation.css", "/mypage.js", "/mypage.css", "/mypage-model.js", "/admin-clinics.js", "/admin-clinics.css", "/admin/api-usage.js", "/data/clinics.js", "/face-analysis.js", "/simulation-adjustments.js"]) {
+  for (const file of ["/auth-client.js", "/auth-core.js", "/login-page.js", "/account-data.js", "/home.js", "/home.css", "/history-page.js", "/history-page.css", "/script.js", "/style.css", "/navigation.js", "/navigation.css", "/mypage.js", "/mypage.css", "/mypage-model.js", "/admin-clinics.js", "/admin-clinics.css", "/admin/api-usage.js", "/admin/users.html", "/admin/users.js", "/data/clinics.js", "/face-analysis.js", "/simulation-adjustments.js"]) {
     assert.equal((await fetch(base + file)).status, 200);
   }
   assert.equal((await fetch(`${base}/account-delete.js`)).status, 404);

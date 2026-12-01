@@ -386,3 +386,4 @@ html {
     text-align: center;
   }
 }
+.home-chat-fallback { position: absolute; top: 22px; right: 300px; z-index: 5; padding: 10px 14px; border-radius: 8px; background: #e8f5f8; color: #123f52; font-weight: 700; text-decoration: none; }

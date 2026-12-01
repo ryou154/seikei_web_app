@@ -1,4 +1,15 @@
 (() => {
+  // Keep the consultation entry in the shared navigation on every user-facing page.
+  function redirectLegacyClinicPage() {
+    if (location.pathname === "/app.html" && location.hash === "#clinic-title") {
+      location.replace("/clinics.html" + location.search);
+      return true;
+    }
+    return false;
+  }
+  if (redirectLegacyClinicPage()) return;
+  window.addEventListener("hashchange", redirectLegacyClinicPage);
+
   const container = document.getElementById("common-navigation");
   if (!container) return;
 
@@ -23,7 +34,8 @@
     { href: "/home.html", label: "ホーム" },
     { href: "/app.html#input-title", label: "シミュレーション" },
     { href: "/history.html", label: "履歴" },
-    { href: "/app.html#clinic-title", label: "クリニック" }
+    { href: "/clinics.html", label: "クリニック" },
+    { href: "/chat.html", label: "チャット相談" }
   ];
 
   const navigationLinks = [];
@@ -38,6 +50,7 @@
   }
 
   nav.append(list);
+  document.querySelector(".home-chat-fallback")?.remove();
   const account = document.createElement("div");
   account.className = "common-navigation__account";
   const accountTrigger = document.createElement("button");
