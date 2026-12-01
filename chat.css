@@ -35,6 +35,10 @@
 .chat-summary { order: 4; }
 .quick-prompts { order: 5; }
 .chat-composer { order: 6; }
+.chat-panel:has(.chat-message-welcome) .chat-safety,
+.chat-panel:has(.chat-message-welcome) #chat-access-note,
+.chat-panel:has(.chat-message-welcome) .quick-prompts { display: none; }
+.chat-panel:has(.chat-message-welcome) { min-height: calc(100vh - 120px); }
 .chat-heading { padding: 22px 0 12px; border-bottom: 1px solid var(--line); }
 .chat-heading { display: none; }
 .chat-heading h1 { font-size: 25px; }

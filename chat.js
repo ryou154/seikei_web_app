@@ -32,7 +32,7 @@ async function sendChat(event) {
   try { const response = await window.AppAuth.fetch("/api/gemini-chat", { method: "POST", headers: { "Content-Type": "application/json", "X-Meylon-Plan": planType }, body: JSON.stringify({ messages: conversation, image }) }); const data = await response.json(); if (!response.ok) throw new Error(data.error || "相談に失敗しました。"); conversation.push({ role: "assistant", text: data.message }); addMessage("assistant", data.message); summary.hidden = false; status.textContent = ""; }
   catch (error) { status.textContent = error.message || "相談に失敗しました。"; }
 }
-addMessage("assistant", "こんにちは。気になる部位や、なりたい印象を教えてください。施術の候補を一緒に整理します。", true);
+addMessage("assistant", "何を相談しましょうか？", true);
 document.querySelectorAll("[data-prompt]").forEach((button) => button.addEventListener("click", () => { input.value = button.dataset.prompt; input.focus(); }));
 document.getElementById("chat-simulate")?.addEventListener("click", () => { location.href = "/app.html#input-title"; });
 document.getElementById("chat-summary-close")?.addEventListener("click", () => { summary.hidden = true; });
