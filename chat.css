@@ -33,6 +33,7 @@
 .chat-history-panel { position: absolute; z-index: 5; top: 52px; left: clamp(16px, 4vw, 56px); width: min(320px, calc(100% - 32px)); padding: 14px; border: 1px solid var(--line); border-radius: 14px; background: #fff; box-shadow: 0 12px 28px rgba(32, 82, 102, .16); }
 .chat-history-list { display: grid; gap: 6px; margin-top: 10px; }
 .chat-history-list button { overflow: hidden; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: #f8fcfd; color: var(--ink); text-align: left; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.chat-page .navigation-plan-prompt { display: none !important; }
 .chat-heading { order: 1; }
 .chat-safety, #chat-access-note { order: 2; }
 .chat-messages { order: 3; }
