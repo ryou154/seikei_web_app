@@ -1151,12 +1151,16 @@ simulateButton.addEventListener("click", async () => {
   simulateButton.textContent = "シミュレーション準備中…";
   setSimulationStatus("入力内容を確認しています…");
   try {
-    const requestValidation = window.InputGuard?.validateAestheticRequest(requestTextInput.value)
-      || { ok: true, sanitized: requestTextInput.value.trim() };
+    const selectedDetailText = [...document.querySelectorAll('input[name="detail-option"]:checked')]
+      .map((input) => input.closest("label")?.textContent?.trim() || input.value)
+      .join("、");
+    const rawRequest = [requestTextInput.value.trim(), selectedDetailText].filter(Boolean).join("、");
+    const requestValidation = window.InputGuard?.validateAestheticRequest(rawRequest)
+      || { ok: true, sanitized: rawRequest };
     if (!requestValidation.ok) {
       throw new Error(requestValidation.message);
     }
-    const requestText = requestValidation.sanitized;
+    const requestText = requestValidation.sanitized || selectedDetailText;
 
     reserveFreeSimulation();
 
