@@ -1,5 +1,6 @@
 import "./plan-policy.js";
 document.body.classList.add("chat-page");
+window.addEventListener("pageshow", (event) => { if (event.persisted) window.location.reload(); });
 const content = document.getElementById("chat-content");
 const messages = document.getElementById("chat-messages");
 const input = document.getElementById("chat-input");
