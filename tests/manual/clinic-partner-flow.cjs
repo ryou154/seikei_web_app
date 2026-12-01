@@ -105,7 +105,6 @@ async function main() {
       try {
         const url = new URL(req.url, "http://localhost");
         if (
-          passwordSetup &&
           url.pathname === "/test-only/password-update" &&
           req.method === "POST"
         ) {

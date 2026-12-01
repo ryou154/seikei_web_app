@@ -70,6 +70,7 @@ test("a concurrent submit consumes the action once and clears the URL before Fir
   await c.run();
   assert.equal(calls, 1);
   assert.equal(c.events.filter((e) => e[0] === "redirect").length, 1);
+  assert.equal(c.events.at(-1)[1], "clinic-partner-password.html?from=email");
   assert.equal(c.button.disabled, true);
 });
 test("a used link recovers only a matching server-authorized account", async () => {
@@ -87,6 +88,10 @@ test("a used link recovers only a matching server-authorized account", async () 
   const allowed = controller(rejected, session);
   await allowed.run();
   assert.equal(allowed.events.at(-1)[0], "redirect");
+  assert.equal(
+    allowed.events.at(-1)[1],
+    "clinic-partner-password.html?from=email",
+  );
   for (const [identity, email] of [
     [session, "different@example.invalid"],
     [{ ...session, uid: null }, "clinic@example.invalid"],

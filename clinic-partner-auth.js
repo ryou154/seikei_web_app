@@ -4,7 +4,6 @@ import { temporaryPassword } from "./clinic-partner-password-policy.js";
 import {
   sendClinicLoginLink,
   finishClinicEmailLink,
-  storedClinicEmail,
 } from "./clinic-partner-email-link.js";
 const page = document.body.dataset.partnerPage,
   draftKey = "meylon-clinic-application-draft";
@@ -154,7 +153,7 @@ async function completeEmailLogin() {
       storage: localStorage,
     });
     emailLoginFinished = true;
-    location.replace("clinic-partner.html");
+    location.replace("clinic-partner-password.html?from=email");
   } catch (e) {
     const current = auth().currentUser;
     if (
@@ -167,7 +166,7 @@ async function completeEmailLogin() {
         form.elements.email.value.trim().toLowerCase()
     ) {
       emailLoginFinished = true;
-      location.replace("clinic-partner.html");
+      location.replace("clinic-partner-password.html?from=email");
       return;
     }
     $("email-link-error").textContent =
@@ -300,9 +299,9 @@ if (window.AppAuth) {
   ) {
     $("partner-login-form").hidden = true;
     $("email-link-panel").hidden = false;
-    const email = storedClinicEmail(localStorage);
-    $("email-link-form").elements.email.value = email;
-    if (email) await completeEmailLogin();
+    $("auth-status").textContent =
+      "メールアドレスの確認後、新しいパスワードを設定します。";
+    $("email-link-form").elements.email.value = "";
   } else renderAccount();
 } else
   $("auth-status").textContent =

@@ -5,10 +5,14 @@ let owner = null,
   version = 0,
   updated = false,
   busy = false;
+const fromEmailLink =
+  new URLSearchParams(location.search).get("from") === "email";
+let proofRequired = true;
 const current = (uid, v) =>
   owner === uid && window.AppAuth?.uid === uid && v === version;
 async function confirmChange(uid, v) {
-  await api("/api/partner/password/complete", { method: "POST" });
+  if (proofRequired)
+    await api("/api/partner/password/complete", { method: "POST" });
   if (current(uid, v)) location.replace("clinic-partner.html");
 }
 async function start() {
@@ -19,17 +23,19 @@ async function start() {
   try {
     const result = await api("/api/partner/session");
     if (!current(uid, v)) return;
-    if (!result.application) {
+    proofRequired = result.application?.passwordChangeRequired === true;
+    if (!result.application && !fromEmailLink) {
       location.replace("clinic-partner-register.html");
       return;
     }
-    if (!result.application.passwordChangeRequired) {
+    if (!proofRequired && !fromEmailLink) {
       location.replace("clinic-partner.html");
       return;
     }
     $("auth-status").textContent = "";
     $("password-account").textContent = window.AppAuth.email;
     $("password-controls").disabled = false;
+    if (fromEmailLink) return;
     try {
       await confirmChange(uid, v);
     } catch (e) {

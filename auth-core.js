@@ -118,7 +118,7 @@ async function checkSession(user, forceRefresh = false) {
   try {
     const session = await authorizeUser(user, forceRefresh);
     if (currentGeneration !== generation || auth.currentUser?.uid !== user.uid) return false;
-    if (previouslyAuthorizedUid && previouslyAuthorizedUid !== user.uid) {
+    if (previouslyAuthorizedUid && previouslyAuthorizedUid !== user.uid && !isClinicEmailLink) {
       lock("アカウントを切り替えました。画面を更新しています…");
       location.reload();
       completeReady(false);
