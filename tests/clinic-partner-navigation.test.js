@@ -3,11 +3,11 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const vm = require("node:vm");
 const source = fs.readFileSync(require.resolve("../auth-core.js"), "utf8");
-async function navigate(pathname, mode, signedIn = true) {
+async function navigate(pathname, mode, signedIn = true, search = "") {
   const destinations = [];
   const context = vm.createContext({
     document: {body: {dataset: {clinicAuth: mode}}, getElementById: id => !signedIn && id === "app-content" ? {hidden:true} : null},
-    location: {pathname, replace: url => destinations.push(url)},
+    location: {pathname, search, replace: url => destinations.push(url)},
     window: {dispatchEvent() {}}, Event: class {},
   });
   vm.runInContext(source.slice(0, source.indexOf("\ntry {")), context);
@@ -27,4 +27,8 @@ test("clinic registration stays open and regular users retain their home destina
   assert.deepEqual(await navigate("/clinic-partner-register.html", "public"), []);
   assert.deepEqual(await navigate("/login.html"), ["/home.html"]);
   assert.deepEqual(await navigate("/clinic-partner.html", "private"), []);
+});
+
+test("email action links are consumed before a previously signed-in account can redirect", async () => {
+  assert.deepEqual(await navigate("/clinic-partner-login.html", "public", true, "?mode=signIn&oobCode=test-code"), []);
 });

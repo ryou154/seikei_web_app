@@ -1,5 +1,10 @@
 import "./auth-core.js";
 import { $, api } from "./clinic-partner-shared.js";
+import {
+  sendClinicLoginLink,
+  finishClinicEmailLink,
+  storedClinicEmail,
+} from "./clinic-partner-email-link.js";
 const page = document.body.dataset.partnerPage,
   draftKey = "meylon-clinic-application-draft";
 const error = (t) => ($("partner-auth-error").textContent = t);
@@ -14,6 +19,12 @@ const messages = {
   "auth/too-many-requests":
     "試行回数が多いため、時間をおいて再試行してください。",
   "auth/network-request-failed": "通信を確認して再試行してください。",
+  "auth/operation-not-allowed":
+    "現在メールでのログインを利用できません。運営にお問い合わせください。",
+  "auth/invalid-action-code":
+    "ログイン用リンクが無効か、すでに使用されています。",
+  "auth/expired-action-code":
+    "ログイン用リンクの期限が切れています。新しいメールを受け取ってください。",
 };
 const showError = (e) =>
   error(
@@ -77,7 +88,7 @@ async function applySaved() {
   const form = $("partner-register-form");
   if (!form) return true;
   if (!form.reportValidity()) return false;
-  const result = await api("/api/partner/apply", {
+  await api("/api/partner/apply", {
     method: "POST",
     body: {
       clinicName: form.elements.clinicName.value,
@@ -89,17 +100,67 @@ async function applySaved() {
   sessionStorage.removeItem(draftKey);
   $("auth-controls").hidden = true;
   $("verification-panel").hidden = true;
-  const status = result.loginEmail?.status;
-  $("login-email-status").textContent =
-    status === "sent"
-      ? "登録したメールアドレスへログイン画面のURLを送信しました。メール内のURLからログインしてください。"
-      : status === "failed"
-        ? "申請は保存しましたが、案内メールの送信に失敗しました。運営にお問い合わせください。"
-        : "申請を保存しました。案内メールは送信設定が完了するまで保留中です。まだ送信されていません。";
   $("registration-success").hidden = false;
   $("registration-success").focus();
+  await sendLoginNotice();
   return true;
 }
+async function sendLoginNotice() {
+  const status = $("login-email-status"),
+    button = $("send-clinic-login-link");
+  button.disabled = true;
+  status.textContent = "ログイン用リンクをメールで送信しています…";
+  try {
+    await sendClinicLoginLink({
+      sdk: auth().firebaseSdk,
+      auth: auth().firebaseAuth,
+      origin: location.origin,
+      storage: localStorage,
+    });
+    status.textContent =
+      "登録したメールアドレスにログイン用リンクを送信しました。メール内のリンクからクリニック画面へログインしてください。";
+    button.textContent = "ログイン用メールをもう一度送る";
+  } catch (e) {
+    status.textContent =
+      "申請は保存しましたが、ログインメールを送信できませんでした。" +
+      (messages[e.code] || "時間をおいて再試行してください。");
+    button.textContent = "ログインメールの送信を再試行";
+  } finally {
+    button.disabled = false;
+  }
+}
+$("send-clinic-login-link")?.addEventListener(
+  "click",
+  () => void sendLoginNotice(),
+);
+async function completeEmailLogin() {
+  const form = $("email-link-form"),
+    button = form.querySelector("button");
+  if (!form.reportValidity()) return;
+  button.disabled = true;
+  $("email-link-error").textContent = "";
+  try {
+    await finishClinicEmailLink({
+      sdk: auth().firebaseSdk,
+      auth: auth().firebaseAuth,
+      email: form.elements.email.value,
+      href: location.href,
+      storage: localStorage,
+    });
+    history.replaceState(null, "", "/clinic-partner-login.html");
+    location.replace("clinic-partner.html");
+  } catch (e) {
+    $("email-link-error").textContent =
+      messages[e.code] ||
+      "メールアドレスとログイン用リンクを確認してください。";
+  } finally {
+    button.disabled = false;
+  }
+}
+$("email-link-form")?.addEventListener("submit", (event) => {
+  event.preventDefault();
+  void completeEmailLogin();
+});
 $("partner-login-form")?.addEventListener("submit", async (event) => {
   event.preventDefault();
   error("");
@@ -207,7 +268,16 @@ $("forgot-password")?.addEventListener("click", async () => {
 if (window.AppAuth) {
   await window.AppAuth.ready;
   $("auth-controls").disabled = false;
-  renderAccount();
+  if (
+    page === "login" &&
+    auth().firebaseSdk.isSignInWithEmailLink(auth().firebaseAuth, location.href)
+  ) {
+    $("partner-login-form").hidden = true;
+    $("email-link-panel").hidden = false;
+    const email = storedClinicEmail(localStorage);
+    $("email-link-form").elements.email.value = email;
+    if (email) await completeEmailLogin();
+  } else renderAccount();
 } else
   $("auth-status").textContent =
     "認証機能に接続できません。ページを再読み込みしてください。";

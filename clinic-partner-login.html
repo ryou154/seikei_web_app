@@ -61,14 +61,14 @@
           登録したメールアドレスでログインしてください。
         </p>
         <p id="auth-status" role="status">ログイン機能を読み込んでいます…</p>
-        <div id="current-account" class="auth-demo-note" hidden>
+        <div id="current-account" class="auth-demo-note" hidden="">
           <p id="current-account-email"></p>
           <a class="button secondary" href="clinic-partner.html">管理画面へ</a
           ><button type="button" id="switch-account" class="text-button">
             別のアカウントを使う
           </button>
         </div>
-        <section id="verification-panel" class="auth-demo-note" hidden>
+        <section id="verification-panel" class="auth-demo-note" hidden="">
           <h3>メールアドレスを確認してください</h3>
           <p>
             受信した確認メールのリンクを開いてから、この画面に戻って操作してください。
@@ -83,13 +83,13 @@
             メール確認後に続ける
           </button>
         </section>
-        <fieldset id="auth-controls" class="auth-fieldset" disabled>
+        <fieldset id="auth-controls" class="auth-fieldset" disabled="">
           <form id="partner-login-form">
             <label
               >メールアドレス<input
                 name="email"
                 type="email"
-                required
+                required=""
                 maxlength="254"
                 autocomplete="username" /></label
             ><label
@@ -98,7 +98,7 @@
                   name="password"
                   id="login-password"
                   type="password"
-                  required
+                  required=""
                   maxlength="128"
                   autocomplete="current-password"
                 /><button
@@ -118,6 +118,24 @@
               パスワード再設定メールを送る
             </button>
           </form>
+          <section id="email-link-panel" class="auth-demo-note" hidden="">
+            <h3>メールからログイン</h3>
+            <p>案内メールを受け取ったメールアドレスを確認してください。</p>
+            <form id="email-link-form">
+              <label
+                >登録したメールアドレス<input
+                  name="email"
+                  type="email"
+                  required=""
+                  autocomplete="username"
+                  maxlength="254"
+              /></label>
+              <p id="email-link-error" class="error" role="alert"></p>
+              <button type="submit" class="button primary auth-submit">
+                メールのリンクでログインする
+              </button>
+            </form>
+          </section>
         </fieldset>
         <div class="auth-divider"><span>初めてご利用のクリニック様</span></div>
         <a

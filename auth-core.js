@@ -2,6 +2,7 @@ const clinicAuthMode = document.body?.dataset.clinicAuth ||
   (/^\/clinic-partner-(login|register)\.html$/.test(location.pathname) ? "public" :
     location.pathname === "/clinic-partner.html" ? "private" : undefined);
 const isClinicLoginPage = location.pathname === "/clinic-partner-login.html";
+const isClinicEmailLink = isClinicLoginPage && /(?:^|[?&])mode=signIn(?:&|$)/.test(location.search || "");
 const status = document.getElementById("auth-status") || document.getElementById("mypage-status");
 const main = document.getElementById("app-content");
 const isLoginPage = clinicAuthMode === "public" || location.pathname.endsWith("/login.html") ||
@@ -129,7 +130,7 @@ async function checkSession(user, forceRefresh = false) {
     completeReady(true);
     dispatch("auth-state-changed");
     dispatch("app-authorized");
-    if (isClinicLoginPage) location.replace("/clinic-partner.html");
+    if (isClinicLoginPage && !isClinicEmailLink) location.replace("/clinic-partner.html");
     else if (isLoginPage && !clinicAuthMode) location.replace("/home.html");
     return true;
   } catch (error) {
