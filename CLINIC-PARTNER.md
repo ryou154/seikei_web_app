@@ -22,7 +22,17 @@
 4. 担当者が `/clinic-partner.html` の「承認状態を更新」を押し、受付時間・毎週の休診日・祝日等の臨時休診日・メニューと所要時間を登録して、オンライン予約を開始します。初期状態は受付停止です。
 5. 利用者には管理画面の「利用者向け予約画面」のリンクを案内します。検索画面のクリニック詳細からも受付を確認できます。URLは `/clinic-reservation.html?clinic=クリニックID` です。
 
-Firebaseのメール/パスワード認証と承認済みドメイン、Cloud RunサービスアカウントのFirestoreアクセス権が必要です。既存のFirebase公開設定とサーバーの認証設定を使用します。確認メール・再設定メールはFirebaseから送信します。別の送信サービスやGemini APIは使用しません。
+Firebaseのメール/パスワード認証と承認済みドメイン、Cloud RunサービスアカウントのFirestoreアクセス権が必要です。既存のFirebase公開設定とサーバーの認証設定を使用します。本人確認メール・再設定メールはFirebaseから送信します。申請受付後のログインURL案内は別途SMTPで送信します。Gemini APIは使用しません。
+
+## 申請後のログイン案内メール
+
+利用者ログイン画面のクリニック用吹き出しには「利用申請・新規登録」だけを表示します。本人確認後に利用申請を保存すると、認証済みのメールアドレス宛てにログイン画面URLの案内を用意します。パスワードはメールにも送信待ちデータにも保存しません。
+
+現在はSMTP未設定のため、案内は `clinicPartnerMail/{ID}` に `awaiting_configuration` として保存します。テスト接続中は同じ専用テスト領域の配下です。画面には未送信・保留と明示します。SMTP失敗時も申請は保持し、送信済みとは表示しません。
+
+送信元が決まったら、.env.exampleの `CLINIC_PARTNER_SMTP_*`、`CLINIC_PARTNER_MAIL_FROM`、`CLINIC_PARTNER_LOGIN_URL` をサーバーに設定し、`CLINIC_PARTNER_MAIL_ENABLED=true` を指定します。URLは公開アプリの /clinic-partner-login.html を指定します。接続はTLS必須です。設定後の新しい申請は自動送信します。
+
+保留済みのメールは `node scripts/send-clinic-partner-login-mail.js --uid 担当者UID` で状態確認し、`--execute` を付けたときだけ送信します。通常領域への操作は追加で `--live` が必要です。送信済みの案内は重複送信しません。SMTP受付をもって送信済みとして記録しますが、受信箱への到着確認とは別です。
 
 ## 保存・アクセス
 

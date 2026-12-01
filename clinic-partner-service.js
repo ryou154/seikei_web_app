@@ -1,5 +1,6 @@
 const { randomUUID, createHash } = require("node:crypto");
 const { defaultProfile, normalizeProfile } = require("./clinic-partner-profile-schema");
+const { createPartnerMailer } = require("./clinic-partner-mail");
 class PartnerError extends Error {
   constructor(message, status = 400) {
     super(message);
@@ -163,7 +164,7 @@ const defaultSettings = () => ({
   closedDates: [],
   services: [],
 });
-function createPartnerService(db) {
+function createPartnerService(db, {mailer = createPartnerMailer()} = {}) {
   const ref = (collection, key) => db.collection(collection).doc(id(key));
   const memberRef = (uid) => ref("clinicPartnerMembers", uid);
   const clinicRef = (cid) => ref("clinicPartnerClinics", cid);
@@ -171,6 +172,30 @@ function createPartnerService(db) {
   const patientRef = (cid, uid) =>
     clinicRef(cid).collection("patients").doc(id(uid));
   const medicalRef = (uid) => ref("patientTreatmentProfiles", uid);
+  async function sendLoginEmail(uid) {
+    const mr = memberRef(uid), m = (await mr.get()).data();
+    if (!m?.loginEmailJobId) fail("案内メールが見つかりません。", 404);
+    const jobRef = ref("clinicPartnerMail", m.loginEmailJobId);
+    if (!mailer.configured) return {status:"awaiting_configuration"};
+    const claimed = await db.runTransaction(async tx => {
+      const currentMember = (await tx.get(mr)).data();
+      const job = (await tx.get(jobRef)).data();
+      if (!job || job.uid !== uid || currentMember?.email !== job.email) fail("案内メールの宛先を確認できません。", 409);
+      if (["sent", "sending"].includes(job.status)) return null;
+      if (job.lastAttemptAt && Date.now() - Date.parse(job.lastAttemptAt) < 60000) fail("1分待ってから再試行してください。", 429);
+      tx.update(jobRef,{status:"sending",lastAttemptAt:new Date().toISOString()});
+      return job;
+    });
+    if (!claimed) return {status:(await jobRef.get()).data().status};
+    try {
+      await mailer.send({email:claimed.email,clinicName:claimed.clinicName});
+    } catch {
+      await jobRef.set({status:"failed"},{merge:true});
+      return {status:"failed"};
+    }
+    await jobRef.set({status:"sent",sentAt:new Date().toISOString()},{merge:true});
+    return {status:"sent"};
+  }
   async function member(uid) {
     const value = (await memberRef(uid).get()).data();
     if (value?.status !== "approved" || !value.clinicId)
@@ -220,6 +245,7 @@ function createPartnerService(db) {
         : { application: null, clinic: null };
     },
     async apply(identity, body) {
+      const jobId = randomUUID();
       const application = {
         uid: identity.uid,
         email: identity.email,
@@ -229,15 +255,20 @@ function createPartnerService(db) {
         officialUrl: https(body.officialUrl),
         status: "pending",
         appliedAt: new Date().toISOString(),
+        loginEmailJobId: jobId,
       };
       await db.runTransaction(async (tx) => {
         const r = memberRef(identity.uid),
           old = (await tx.get(r)).data();
         if (old?.status === "approved") fail("すでに承認されています。", 409);
+        if (old?.status === "pending" && Date.now() - Date.parse(old.appliedAt) < 60000)
+          fail("申請済みです。内容を変更する場合は1分待ってください。", 429);
         tx.set(r, application);
+        tx.set(ref("clinicPartnerMail", jobId), {uid:identity.uid,email:identity.email,clinicName:application.clinicName,status:"awaiting_configuration",createdAt:application.appliedAt});
       });
-      return { application };
+      return { application, loginEmail: await sendLoginEmail(identity.uid) };
     },
+    sendLoginEmail,
     async registeredClinics(keyword = "") {
       const query = text(keyword, 80, "検索語", false).toLowerCase();
       const result = await db.collection("clinics").where("publicationStatus", "==", "published").limit(500).get();

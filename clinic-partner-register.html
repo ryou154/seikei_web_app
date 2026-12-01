@@ -14,9 +14,7 @@
     data-partner-page="register"
   >
     <aside class="auth-story">
-      <a class="brand" href="clinic-partner-login.html"
-        >MEYLON<span>CLINIC PARTNER</span></a
-      >
+      <a class="brand" href="login.html">MEYLON<span>CLINIC PARTNER</span></a>
       <div class="story-content">
         <p class="story-eyebrow">FOR CLINIC PARTNERS</p>
         <h1>日々の診療を、<br />もっとスムーズに。</h1>
@@ -52,7 +50,7 @@
     <main class="auth-main">
       <div class="auth-card">
         <div class="auth-topline">
-          <a href="clinic-partner-login.html">← ログインへ戻る</a>
+          <a href="login.html">← ログインへ戻る</a>
         </div>
         <p class="eyebrow">CREATE YOUR ACCOUNT</p>
         <h2>クリニックの新規登録</h2>
@@ -60,14 +58,13 @@
           アカウントを作成し、クリニックの利用を申請します。
         </p>
         <p id="auth-status" role="status">登録機能を読み込んでいます…</p>
-        <div id="current-account" class="auth-demo-note" hidden>
+        <div id="current-account" class="auth-demo-note" hidden="">
           <p id="current-account-email"></p>
-          <a class="button secondary" href="clinic-partner.html">管理画面へ</a
-          ><button type="button" id="switch-account" class="text-button">
+          <button type="button" id="switch-account" class="text-button">
             別のアカウントを使う
           </button>
         </div>
-        <section id="verification-panel" class="auth-demo-note" hidden>
+        <section id="verification-panel" class="auth-demo-note" hidden="">
           <h3>メールアドレスを確認してください</h3>
           <p>
             受信した確認メールのリンクを開いてから、この画面に戻って操作してください。
@@ -82,20 +79,20 @@
             メール確認後に続ける
           </button>
         </section>
-        <fieldset id="auth-controls" class="auth-fieldset" disabled>
+        <fieldset id="auth-controls" class="auth-fieldset" disabled="">
           <form id="partner-register-form">
             <p class="auth-section-label">01　クリニック情報</p>
             <label
               >クリニック名<input
                 name="clinicName"
-                required
+                required=""
                 maxlength="150"
                 autocomplete="organization" /></label
             ><label
               >公式サイトURL<input
                 name="officialUrl"
                 type="url"
-                required
+                required=""
                 maxlength="500"
                 placeholder="https://"
                 autocomplete="url" /></label
@@ -103,7 +100,7 @@
               >クリニックの電話番号<input
                 name="phone"
                 type="tel"
-                required
+                required=""
                 maxlength="30"
                 autocomplete="tel"
             /></label>
@@ -111,14 +108,14 @@
             <label
               >担当者名<input
                 name="name"
-                required
+                required=""
                 maxlength="100"
                 autocomplete="name" /></label
             ><label
               >メールアドレス<input
                 name="email"
                 type="email"
-                required
+                required=""
                 maxlength="254"
                 autocomplete="username"
             /></label>
@@ -129,7 +126,7 @@
                     name="password"
                     id="register-password"
                     type="password"
-                    required
+                    required=""
                     minlength="12"
                     maxlength="128"
                     autocomplete="new-password"
@@ -148,7 +145,7 @@
                     name="passwordConfirm"
                     id="register-password-confirm"
                     type="password"
-                    required
+                    required=""
                     minlength="12"
                     maxlength="128"
                     autocomplete="new-password"
@@ -164,7 +161,7 @@
               >
             </div>
             <label class="auth-confirm-label"
-              ><input name="confirmed" type="checkbox" required /><span
+              ><input name="confirmed" type="checkbox" required="" /><span
                 >このクリニックの担当者として申請します。所属確認・管理者承認後に利用可能になることを確認しました。</span
               ></label
             >
@@ -174,23 +171,22 @@
               class="button primary auth-submit"
               id="register-submit"
             >
-              アカウントを作成して申請を始める →
+              利用申請を送信する →
             </button>
           </form>
         </fieldset>
         <section
           id="registration-success"
           class="registration-success"
-          hidden
+          hidden=""
           tabindex="-1"
         >
           <h3>利用申請を受け付けました</h3>
           <p>
             管理者がクリニックへの所属を確認します。承認までは予約者情報を閲覧できません。
           </p>
-          <a class="button primary auth-submit" href="clinic-partner.html"
-            >申請状態を確認する →</a
-          >
+
+          <p id="login-email-status" role="status"></p>
         </section>
       </div>
     </main>

@@ -77,7 +77,7 @@ async function applySaved() {
   const form = $("partner-register-form");
   if (!form) return true;
   if (!form.reportValidity()) return false;
-  await api("/api/partner/apply", {
+  const result = await api("/api/partner/apply", {
     method: "POST",
     body: {
       clinicName: form.elements.clinicName.value,
@@ -89,6 +89,13 @@ async function applySaved() {
   sessionStorage.removeItem(draftKey);
   $("auth-controls").hidden = true;
   $("verification-panel").hidden = true;
+  const status = result.loginEmail?.status;
+  $("login-email-status").textContent =
+    status === "sent"
+      ? "登録したメールアドレスへログイン画面のURLを送信しました。メール内のURLからログインしてください。"
+      : status === "failed"
+        ? "申請は保存しましたが、案内メールの送信に失敗しました。運営にお問い合わせください。"
+        : "申請を保存しました。案内メールは送信設定が完了するまで保留中です。まだ送信されていません。";
   $("registration-success").hidden = false;
   $("registration-success").focus();
   return true;
