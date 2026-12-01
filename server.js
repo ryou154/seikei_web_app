@@ -616,12 +616,15 @@ function serveStatic(request, response) {
       return;
     }
 
+    const servedContent = urlPath === "/chat.html"
+      ? content.toString().replace('href="chat.css"', 'href="chat.css?v=chat-latest"').replace('src="chat.js"', 'src="chat.js?v=chat-latest"')
+      : content;
     response.writeHead(200, {
       "Content-Type": mimeTypes[path.extname(filePath)] || "application/octet-stream",
       "X-Content-Type-Options": "nosniff",
       "Cache-Control": "no-cache"
     });
-    response.end(content);
+    response.end(servedContent);
   });
 }
 
