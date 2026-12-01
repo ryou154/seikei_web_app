@@ -8,163 +8,509 @@
     <link rel="stylesheet" href="clinic-booking-demo.css" />
     <link rel="stylesheet" href="clinic-partner-auth-demo.css" />
     <script type="module" src="clinic-partner.js"></script>
+    <link rel="stylesheet" href="clinic-partner-layout.css" />
   </head>
   <body data-clinic-auth="private" class="real-partner-page">
-    <header class="booking-user-header">
+    <aside class="sidebar">
       <a class="brand" href="clinic-partner.html"
         >MEYLON<span>CLINIC PARTNER</span></a
-      ><button id="partner-logout" class="button secondary" type="button">
-        ログアウト
-      </button>
-    </header>
-    <main class="real-partner-main">
-      <p id="auth-status" role="status">ログインを確認しています…</p>
-      <div id="app-content" hidden>
-        <section id="partner-pending" class="card" hidden>
-          <p class="eyebrow">CLINIC VERIFICATION</p>
-          <h1>クリニックの利用申請</h1>
-          <p id="partner-pending-text"></p>
-          <a class="button primary" href="clinic-partner-register.html"
-            >申請内容を入力する</a
-          ><button type="button" id="refresh-approval" class="button secondary">
-            承認状態を更新
-          </button>
-        </section>
-        <div id="partner-approved" hidden>
-          <div class="page-heading">
-            <div>
-              <p class="eyebrow">CLINIC PARTNER</p>
-              <h1 id="real-clinic-name">クリニック管理</h1>
-              <p id="real-clinic-address" class="subtitle"></p>
+      >
+      <p class="workspace-label">クリニック管理</p>
+      <nav aria-label="クリニック管理メニュー">
+        <button class="nav-item active" data-panel="overview">
+          <span aria-hidden="true">◫</span>ダッシュボード</button
+        ><button class="nav-item" data-panel="schedule">
+          <span aria-hidden="true">▦</span>予約スケジュール</button
+        ><button class="nav-item" data-panel="patients">
+          <span aria-hidden="true">♧</span>予約者・施術歴</button
+        ><button class="nav-item" data-panel="basic">
+          <span aria-hidden="true">⌂</span>基本情報</button
+        ><button class="nav-item" data-panel="treatments">
+          <span aria-hidden="true">≡</span>施術・料金</button
+        ><button class="nav-item" data-panel="doctors">
+          <span aria-hidden="true">♙</span>医師情報</button
+        ><button class="nav-item" data-panel="cases">
+          <span aria-hidden="true">▧</span>症例写真</button
+        ><button class="nav-item" data-panel="settings">
+          <span aria-hidden="true">⚙</span>予約受付設定
+        </button>
+      </nav>
+      <div class="sidebar-note">
+        <b>クリニックの魅力を、正確に。</b>
+        <p>施術や医師の情報を整えて、患者さんのクリニック選びをサポート。</p>
+      </div>
+      <div class="sidebar-account">
+        <span class="avatar">M</span>
+        <div>
+          <b id="partner-account-name">クリニック担当者</b
+          ><small>認証済みアカウント</small>
+        </div>
+      </div>
+    </aside>
+    <div class="page-shell">
+      <header class="topbar">
+        <span>クリニックポータル</span
+        ><a href="clinics.html">患者さん向け検索 ↗</a
+        ><button id="partner-logout" class="text-button" type="button">
+          ログアウト
+        </button>
+      </header>
+      <main class="real-partner-main">
+        <p id="auth-status" role="status">ログインを確認しています…</p>
+        <div id="app-content" hidden="">
+          <section id="partner-pending" class="card" hidden="">
+            <p class="eyebrow">CLINIC VERIFICATION</p>
+            <h1>クリニックの利用申請</h1>
+            <p id="partner-pending-text"></p>
+            <a class="button primary" href="clinic-partner-register.html"
+              >申請内容を入力する</a
+            ><button
+              type="button"
+              id="refresh-approval"
+              class="button secondary"
+            >
+              承認状態を更新
+            </button>
+          </section>
+          <div id="partner-approved" hidden="">
+            <div class="page-heading">
+              <div>
+                <p class="eyebrow">YOUR CLINIC</p>
+                <h1 id="page-title">ダッシュボード</h1>
+                <p class="subtitle">
+                  自院の情報を整えて、患者さんに届けましょう。
+                </p>
+              </div>
+              <div class="heading-actions">
+                <button class="button secondary" id="preview-button">
+                  掲載プレビュー ↗</button
+                ><button class="button primary" id="submit-button">
+                  更新を申請
+                </button>
+              </div>
             </div>
+            <section class="clinic-banner">
+              <div class="clinic-mark" aria-hidden="true">M</div>
+              <div class="clinic-identity">
+                <div class="banner-name">
+                  <h2 id="real-clinic-name"></h2>
+                  <span class="status-badge" id="publication-status"
+                    >登録済み</span
+                  >
+                </div>
+                <p id="real-clinic-address"></p>
+              </div>
+              <span class="banner-caption">CLINIC PROFILE</span>
+            </section>
             <a
               id="real-booking-link"
-              class="button primary"
+              class="text-button partner-booking-link"
               href="clinic-reservation.html"
               >利用者向け予約画面 ↗</a
             >
-          </div>
-          <div class="tabs" role="tablist" aria-label="管理メニュー">
-            <button
-              role="tab"
-              aria-selected="true"
-              id="real-tab-schedule"
-              data-panel="schedule"
+            <div class="tabs" role="tablist" aria-label="管理メニュー">
+              <button
+                role="tab"
+                aria-selected="true"
+                id="real-tab-overview"
+                aria-controls="real-overview"
+                data-panel="overview"
+              >
+                ダッシュボード</button
+              ><button
+                role="tab"
+                aria-selected="false"
+                id="real-tab-schedule"
+                aria-controls="real-schedule"
+                data-panel="schedule"
+              >
+                予約スケジュール</button
+              ><button
+                role="tab"
+                aria-selected="false"
+                id="real-tab-patients"
+                aria-controls="real-patients"
+                data-panel="patients"
+              >
+                予約者・施術歴</button
+              ><button
+                role="tab"
+                aria-selected="false"
+                id="real-tab-basic"
+                aria-controls="real-basic"
+                data-panel="basic"
+              >
+                基本情報</button
+              ><button
+                role="tab"
+                aria-selected="false"
+                id="real-tab-treatments"
+                aria-controls="real-treatments"
+                data-panel="treatments"
+              >
+                施術・料金</button
+              ><button
+                role="tab"
+                aria-selected="false"
+                id="real-tab-doctors"
+                aria-controls="real-doctors"
+                data-panel="doctors"
+              >
+                医師情報</button
+              ><button
+                role="tab"
+                aria-selected="false"
+                id="real-tab-cases"
+                aria-controls="real-cases"
+                data-panel="cases"
+              >
+                症例写真</button
+              ><button
+                role="tab"
+                aria-selected="false"
+                id="real-tab-settings"
+                aria-controls="real-settings"
+                data-panel="settings"
+              >
+                予約受付設定
+              </button>
+            </div>
+            <p id="partner-status" role="status" class="booking-sync"></p>
+            <section
+              id="real-overview"
+              role="tabpanel"
+              aria-labelledby="real-tab-overview"
             >
-              予約スケジュール</button
-            ><button
-              role="tab"
-              aria-selected="false"
-              id="real-tab-settings"
-              data-panel="settings"
+              <div class="stats">
+                <article class="stat-card">
+                  <span>掲載情報の充実度</span>
+                  <div>
+                    <b id="completion-value">100</b><small>%</small
+                    ><span class="stat-icon">✓</span>
+                  </div>
+                  <div class="progress"><span id="completion-bar"></span></div>
+                  <p>基本情報・施術・医師・症例の登録状況</p>
+                </article>
+                <article class="stat-card">
+                  <span>登録している施術</span>
+                  <div>
+                    <b id="treatment-count">3</b><small>件</small
+                    ><span class="stat-icon">≡</span>
+                  </div>
+                  <p>部位・料金・ダウンタイムを管理</p>
+                  <button class="text-button" data-tab="treatments">
+                    施術を編集する →
+                  </button>
+                </article>
+                <article class="stat-card">
+                  <span>登録している症例</span>
+                  <div>
+                    <b id="case-count">1</b><small>件</small
+                    ><span class="stat-icon">▧</span>
+                  </div>
+                  <p>Before / Afterで分かりやすく</p>
+                  <button class="text-button" data-tab="cases">
+                    症例を管理する →
+                  </button>
+                </article>
+              </div>
+              <div class="overview-grid">
+                <section class="card checklist">
+                  <div class="section-heading">
+                    <div>
+                      <p class="eyebrow">GET STARTED</p>
+                      <h2>掲載情報を整える</h2>
+                    </div>
+                    <span class="soft-badge">4つのステップ</span>
+                  </div>
+                  <p class="muted">
+                    いつでも編集できます。変更後はプレビューでご確認ください。
+                  </p>
+                  <div id="checklist"></div>
+                </section>
+                <section class="card activity">
+                  <p class="eyebrow">ACTIVITY</p>
+                  <h2>更新状況</h2>
+                  <ol id="activity-list"></ol>
+                  <div class="help-note">
+                    <b>公開までの流れ</b>
+                    <p>情報を編集 → プレビュー → 更新を申請</p>
+                    <small
+                      >下書きを保存し、更新申請の状態まで管理できます。自動で公開はされません。</small
+                    >
+                  </div>
+                </section>
+              </div>
+            </section>
+            <section id="real-schedule" class="card" hidden="">
+              <div class="schedule-toolbar">
+                <div class="date-controls">
+                  <button
+                    type="button"
+                    id="real-prev-month"
+                    class="button secondary"
+                    aria-label="前の月"
+                  >
+                    ‹</button
+                  ><label>表示月<input id="real-month" type="month" /></label
+                  ><button
+                    type="button"
+                    id="real-next-month"
+                    class="button secondary"
+                    aria-label="次の月"
+                  >
+                    ›</button
+                  ><button type="button" id="real-refresh" class="text-button">
+                    更新
+                  </button>
+                </div>
+                <label class="schedule-filter"
+                  >予約状態<select id="real-state">
+                    <option value="">すべて</option>
+                    <option value="requested">予約受付</option>
+                    <option value="confirmed">予約確定</option>
+                    <option value="arrived">来院済み</option>
+                    <option value="completed">対応完了</option>
+                    <option value="cancelled">キャンセル</option>
+                  </select></label
+                >
+              </div>
+              <label class="booked-only-toggle"
+                ><input
+                  id="real-only-booked"
+                  type="checkbox"
+                />予約がある日だけ表示</label
+              >
+              <p id="real-month-summary" class="month-summary"></p>
+              <div id="real-calendar" class="month-calendar"></div>
+              <h2 id="real-selected-date"></h2>
+              <div id="real-day-bookings"></div>
+              <details class="availability-controls">
+                <summary>選択日の受付枠を停止・再開する</summary>
+                <p class="muted">
+                  予約済みの枠は停止できません。受付時間・休診日は「予約受付設定」で変更できます。
+                </p>
+                <div id="real-slot-controls" class="slot-options"></div>
+              </details>
+            </section>
+            <section
+              id="real-patients"
+              role="tabpanel"
+              aria-labelledby="real-tab-patients"
+              hidden=""
             >
-              予約受付設定
-            </button>
-          </div>
-          <p id="partner-status" role="status" class="booking-sync"></p>
-          <section id="real-schedule" class="card">
-            <div class="schedule-toolbar">
-              <div class="date-controls">
+              <div class="card">
+                <div class="section-heading">
+                  <div>
+                    <p class="eyebrow">PATIENT RECORDS</p>
+                    <h2>予約者・施術歴</h2>
+                    <p class="muted">
+                      表示月に予約した利用者を確認できます。月の切り替えは予約スケジュールから行えます。
+                    </p>
+                  </div>
+                </div>
+                <label class="patient-search-label"
+                  >利用者を検索<input
+                    type="search"
+                    id="patient-search"
+                    placeholder="表示月の予約者を氏名・利用者IDで検索"
+                /></label>
+                <div id="patient-list"></div>
+              </div>
+            </section>
+            <section
+              id="real-basic"
+              role="tabpanel"
+              aria-labelledby="real-tab-basic"
+              hidden=""
+            >
+              <form id="basic-form" class="card">
+                <div class="section-heading">
+                  <div>
+                    <p class="eyebrow">CLINIC PROFILE</p>
+                    <h2>基本情報</h2>
+                  </div>
+                  <span class="soft-badge">患者さんに表示する情報</span>
+                </div>
+                <div class="form-grid">
+                  <label class="wide"
+                    >クリニック名<input
+                      name="name"
+                      required=""
+                      maxlength="100" /></label
+                  ><label
+                    >都道府県<select name="prefecture">
+                      <option>大阪府</option>
+                      <option>東京都</option>
+                      <option>神奈川県</option>
+                      <option>愛知県</option>
+                      <option>福岡県</option>
+                      <option>北海道</option>
+                      <option>宮城県</option>
+                    </select></label
+                  ><label
+                    >電話番号<input
+                      name="phone"
+                      type="tel"
+                      maxlength="30" /></label
+                  ><label class="wide"
+                    >住所<input
+                      name="address"
+                      required=""
+                      maxlength="200" /></label
+                  ><label
+                    >診療時間<input
+                      name="hours"
+                      required=""
+                      maxlength="100" /></label
+                  ><label>休診日<input name="closed" maxlength="100" /></label
+                  ><label class="wide"
+                    >公式サイトURL<input
+                      name="website"
+                      type="url"
+                      placeholder="https://example.com"
+                      maxlength="300" /></label
+                  ><label class="wide"
+                    >クリニック紹介<textarea
+                      name="description"
+                      rows="4"
+                      maxlength="1000"
+                    ></textarea>
+                  </label>
+                </div>
+                <div class="form-footer">
+                  <span class="muted"
+                    >保存内容は所属クリニックの下書きとして保持されます。</span
+                  ><button class="button primary" type="submit">
+                    基本情報を保存
+                  </button>
+                </div>
+              </form>
+            </section>
+            <section
+              id="real-treatments"
+              role="tabpanel"
+              aria-labelledby="real-tab-treatments"
+              hidden=""
+            >
+              <div class="card">
+                <div class="section-heading">
+                  <div>
+                    <p class="eyebrow">TREATMENTS</p>
+                    <h2>施術・料金</h2>
+                    <p class="muted">
+                      部位ごとに、料金や施術条件を登録します。
+                    </p>
+                  </div>
+                  <button class="button primary" id="add-treatment">
+                    ＋ 施術を追加
+                  </button>
+                </div>
+                <div id="treatment-list" class="record-list"></div>
+              </div>
+            </section>
+            <section
+              id="real-doctors"
+              role="tabpanel"
+              aria-labelledby="real-tab-doctors"
+              hidden=""
+            >
+              <div class="card">
+                <div class="section-heading">
+                  <div>
+                    <p class="eyebrow">OUR DOCTORS</p>
+                    <h2>医師情報</h2>
+                    <p class="muted">
+                      所属医師の経歴・資格・得意な施術を紹介します。
+                    </p>
+                  </div>
+                  <button class="button primary" id="add-doctor">
+                    ＋ 医師を追加
+                  </button>
+                </div>
+                <div id="doctor-list" class="doctor-grid"></div>
+              </div>
+            </section>
+            <section
+              id="real-cases"
+              role="tabpanel"
+              aria-labelledby="real-tab-cases"
+              hidden=""
+            >
+              <div class="card">
+                <div class="section-heading">
+                  <div>
+                    <p class="eyebrow">CASE GALLERY</p>
+                    <h2>症例写真</h2>
+                    <p class="muted">術前・術後をセットで登録できます。</p>
+                  </div>
+                  <button class="button primary" id="add-case">
+                    ＋ 症例を追加
+                  </button>
+                </div>
+                <p class="image-notice">
+                  サンプルは配置確認用のイラストです。実際の症例写真・施術結果ではありません。選択した画像はサーバーへ送信されません。
+                </p>
+                <div id="case-list" class="case-grid"></div>
+              </div>
+            </section>
+            <section id="real-settings" class="card" hidden="">
+              <h2>予約受付設定</h2>
+              <p class="muted">
+                実際の診療体制に合わせて設定してください。1枠につき同時に1件の予約を受け付けます。
+              </p>
+              <form id="real-settings-form">
+                <div class="form-grid">
+                  <label
+                    >受付開始<input
+                      type="time"
+                      name="start"
+                      step="1800"
+                      required="" /></label
+                  ><label
+                    >受付終了<input
+                      type="time"
+                      name="end"
+                      step="1800"
+                      required=""
+                  /></label>
+                  <fieldset class="wide weekday-settings">
+                    <legend>毎週の休診日</legend>
+                    <div id="real-closed-weekdays"></div>
+                  </fieldset>
+                  <label class="wide"
+                    >臨時休診日・祝日（1行に1日、例：2026-12-29）<textarea
+                      name="closedDates"
+                      rows="4"
+                    ></textarea>
+                  </label>
+                </div>
+                <h3>予約メニュー</h3>
+                <div id="real-services"></div>
                 <button
                   type="button"
-                  id="real-prev-month"
+                  id="real-add-service"
                   class="button secondary"
-                  aria-label="前の月"
                 >
-                  ‹</button
-                ><label>表示月<input id="real-month" type="month" /></label
-                ><button
-                  type="button"
-                  id="real-next-month"
-                  class="button secondary"
-                  aria-label="次の月"
+                  ＋ メニューを追加</button
+                ><label class="booked-only-toggle"
+                  ><input
+                    type="checkbox"
+                    name="enabled"
+                  />診療時間・休診日・メニューを確認し、オンライン予約受付を開始する</label
                 >
-                  ›</button
-                ><button type="button" id="real-refresh" class="text-button">
-                  更新
+                <p class="muted">
+                  変更済みの受付時間より外にある既存予約は、予約一覧から引き続き確認できます。受付停止時も既存予約は保持します。
+                </p>
+                <button class="button primary" type="submit">
+                  予約受付設定を保存
                 </button>
-              </div>
-              <label class="schedule-filter"
-                >予約状態<select id="real-state">
-                  <option value="">すべて</option>
-                  <option value="requested">予約受付</option>
-                  <option value="confirmed">予約確定</option>
-                  <option value="arrived">来院済み</option>
-                  <option value="completed">対応完了</option>
-                  <option value="cancelled">キャンセル</option>
-                </select></label
-              >
-            </div>
-            <label class="booked-only-toggle"
-              ><input
-                id="real-only-booked"
-                type="checkbox"
-              />予約がある日だけ表示</label
-            >
-            <p id="real-month-summary" class="month-summary"></p>
-            <div id="real-calendar" class="month-calendar"></div>
-            <h2 id="real-selected-date"></h2>
-            <div id="real-day-bookings"></div>
-            <details class="availability-controls">
-              <summary>選択日の受付枠を停止・再開する</summary>
-              <p class="muted">
-                予約済みの枠は停止できません。受付時間・休診日は「予約受付設定」で変更できます。
-              </p>
-              <div id="real-slot-controls" class="slot-options"></div>
-            </details>
-          </section>
-          <section id="real-settings" class="card" hidden>
-            <h2>予約受付設定</h2>
-            <p class="muted">
-              実際の診療体制に合わせて設定してください。1枠につき同時に1件の予約を受け付けます。
-            </p>
-            <form id="real-settings-form">
-              <div class="form-grid">
-                <label
-                  >受付開始<input
-                    type="time"
-                    name="start"
-                    step="1800"
-                    required /></label
-                ><label
-                  >受付終了<input type="time" name="end" step="1800" required
-                /></label>
-                <fieldset class="wide weekday-settings">
-                  <legend>毎週の休診日</legend>
-                  <div id="real-closed-weekdays"></div>
-                </fieldset>
-                <label class="wide"
-                  >臨時休診日・祝日（1行に1日、例：2026-12-29）<textarea
-                    name="closedDates"
-                    rows="4"
-                  ></textarea>
-                </label>
-              </div>
-              <h3>予約メニュー</h3>
-              <div id="real-services"></div>
-              <button
-                type="button"
-                id="real-add-service"
-                class="button secondary"
-              >
-                ＋ メニューを追加</button
-              ><label class="booked-only-toggle"
-                ><input
-                  type="checkbox"
-                  name="enabled"
-                />診療時間・休診日・メニューを確認し、オンライン予約受付を開始する</label
-              >
-              <p class="muted">
-                変更済みの受付時間より外にある既存予約は、予約一覧から引き続き確認できます。受付停止時も既存予約は保持します。
-              </p>
-              <button class="button primary" type="submit">
-                予約受付設定を保存
-              </button>
-            </form>
-          </section>
+              </form>
+            </section>
+          </div>
         </div>
-      </div>
-    </main>
+      </main>
+    </div>
     <dialog
       id="real-patient-dialog"
       class="booking-detail-dialog"
@@ -183,5 +529,69 @@
       </header>
       <div id="real-patient-content"></div>
     </dialog>
+
+    <dialog id="editor-dialog" aria-labelledby="editor-title">
+      <form id="editor-form">
+        <header class="dialog-header">
+          <h2 id="editor-title"></h2>
+          <button
+            type="button"
+            class="close-button"
+            data-close=""
+            aria-label="閉じる"
+          >
+            ×
+          </button>
+        </header>
+        <div id="editor-fields" class="form-grid"></div>
+        <p id="editor-error" class="error" role="alert"></p>
+        <div class="dialog-footer">
+          <button type="button" class="button secondary" data-close="">
+            キャンセル</button
+          ><button class="button primary" type="submit">保存する</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog
+      id="preview-dialog"
+      class="preview-dialog"
+      aria-labelledby="preview-title"
+    >
+      <header class="dialog-header">
+        <div>
+          <p class="eyebrow">PATIENT VIEW</p>
+          <h2 id="preview-title">掲載プレビュー</h2>
+        </div>
+        <button class="close-button" data-close="" aria-label="閉じる">
+          ×
+        </button>
+      </header>
+      <div id="preview-content"></div>
+      <p class="preview-note">
+        掲載イメージです。保存や更新申請だけでは一般公開されません。
+      </p>
+    </dialog>
+    <dialog id="confirm-dialog" aria-labelledby="confirm-title">
+      <header class="dialog-header">
+        <h2 id="confirm-title"></h2>
+        <button class="close-button" data-close="" aria-label="閉じる">
+          ×
+        </button>
+      </header>
+      <p id="confirm-message"></p>
+      <div class="dialog-footer">
+        <button class="button secondary" data-close="">キャンセル</button
+        ><button class="button primary" id="confirm-action">
+          申請する（デモ）
+        </button>
+      </div>
+    </dialog>
+    <div
+      id="toast"
+      class="toast"
+      role="status"
+      aria-live="polite"
+      hidden=""
+    ></div>
   </body>
 </html>

@@ -1,4 +1,5 @@
 const { randomUUID, createHash } = require("node:crypto");
+const { defaultProfile, normalizeProfile } = require("./clinic-partner-profile-schema");
 class PartnerError extends Error {
   constructor(message, status = 400) {
     super(message);
@@ -306,6 +307,18 @@ function createPartnerService(db) {
         });
         return { application: next };
       });
+    },
+    async profile(uid, body) {
+      const {m, c} = await context(uid);
+      if (body === undefined) return {profile: c.profile || defaultProfile(c)};
+      let profile;
+      try { profile = normalizeProfile(body); } catch(e) { fail(e.message, 400); }
+      await db.runTransaction(async tx => {
+        const fresh = (await tx.get(memberRef(uid))).data();
+        if (fresh?.status !== "approved" || fresh.clinicId !== m.clinicId) fail("権限が変更されました。", 403);
+        tx.update(clinicRef(m.clinicId), {profile, profileUpdatedAt:new Date().toISOString(), profileUpdatedBy:uid});
+      });
+      return {profile};
     },
     async settings(uid, body) {
       const { m } = await context(uid),

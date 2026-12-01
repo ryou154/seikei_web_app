@@ -1,3 +1,4 @@
+import { mountProfile } from "./clinic-partner-profile.js";
 import "./auth-core.js";
 import {
   $,
@@ -11,6 +12,7 @@ import {
   moveMonth,
   historyCard,
 } from "./clinic-partner-shared.js";
+let profileMounted = false;
 let owner = null,
   clinic = null,
   data = { bookings: [], closed: [] },
@@ -61,6 +63,25 @@ async function start() {
     $("real-clinic-address").textContent = clinic.address;
     $("real-booking-link").href =
       "clinic-reservation.html?clinic=" + encodeURIComponent(clinic.id);
+    $("partner-account-name").textContent =
+      window.AppAuth.displayName || "クリニック担当者";
+    if (!profileMounted) {
+      const result = await api("/api/partner/profile");
+      if (!current(uid)) return;
+      mountProfile({
+        profile: result.profile,
+        navigate: showPanel,
+        save: async (profile) => {
+          const result = await api("/api/partner/profile", {
+            method: "PUT",
+            body: profile,
+          });
+          if (!current(uid)) throw Error("ログイン状態が変わりました。");
+          return result.profile;
+        },
+      });
+      profileMounted = true;
+    }
     fillSettings();
     await load();
     clearInterval(timer);
@@ -98,6 +119,7 @@ async function load() {
   }
 }
 function render() {
+  renderPatients();
   const filter = $("real-state").value,
     only = $("real-only-booked").checked,
     days = monthDays($("real-month").value),
@@ -388,7 +410,9 @@ async function openPatient(booking) {
         );
         if (version !== patientVersion || !current(uid) || !dialog.open) return;
         if (!result.patient.shareHistory) {
-          visibleHistory = visibleHistory.filter((item) => item.source === "自院の施術記録");
+          visibleHistory = visibleHistory.filter(
+            (item) => item.source === "自院の施術記録",
+          );
         }
         visibleHistory.push(...result.patient.history);
         nextCursor = result.patient.nextCursor;
@@ -496,17 +520,75 @@ $("real-next-month").addEventListener("click", () => {
 $("real-refresh").addEventListener("click", () => void load());
 for (const id of ["real-state", "real-only-booked"])
   $(id).addEventListener("change", render);
-document.querySelectorAll("[data-panel]").forEach((b) =>
-  b.addEventListener("click", () => {
-    for (const p of ["schedule", "settings"]) {
-      $("real-" + p).hidden = p !== b.dataset.panel;
-      $("real-tab-" + p).setAttribute(
-        "aria-selected",
-        String(p === b.dataset.panel),
+const panelTitles = {
+  overview: "ダッシュボード",
+  schedule: "予約スケジュール",
+  patients: "予約者・施術歴",
+  basic: "基本情報",
+  treatments: "施術・料金",
+  doctors: "医師情報",
+  cases: "症例写真",
+  settings: "予約受付設定",
+};
+function showPanel(name) {
+  if (!panelTitles[name]) return;
+  for (const key of Object.keys(panelTitles)) {
+    $("real-" + key).hidden = key !== name;
+    $("real-tab-" + key).setAttribute("aria-selected", String(key === name));
+  }
+  document
+    .querySelectorAll(".nav-item[data-panel]")
+    .forEach((b) => b.classList.toggle("active", b.dataset.panel === name));
+  $("page-title").textContent = panelTitles[name];
+  document.body.classList.toggle(
+    "portal-operations",
+    ["schedule", "patients", "settings"].includes(name),
+  );
+}
+function renderPatients() {
+  const query = $("patient-search").value.trim().toLowerCase();
+  const patients = new Map();
+  for (const booking of data.bookings) {
+    if (!patients.has(booking.userId)) patients.set(booking.userId, booking);
+  }
+  const rows = [...patients.values()]
+    .filter((b) =>
+      [b.name, b.userId].some((v) =>
+        String(v || "")
+          .toLowerCase()
+          .includes(query),
+      ),
+    )
+    .map((b) => {
+      const row = el("article", null, "patient-row");
+      const info = el("div");
+      info.append(el("h3", b.name), el("p", b.date + " · " + b.serviceName));
+      row.append(
+        info,
+        button("利用者情報・施術歴", () => openPatient(b)),
       );
-    }
-  }),
-);
+      return row;
+    });
+  $("patient-list").replaceChildren(
+    ...(rows.length
+      ? rows
+      : [el("p", "表示月の予約者はまだいません。", "empty")]),
+  );
+}
+$("patient-search").addEventListener("input", renderPatients);
+document
+  .querySelectorAll("[data-panel]")
+  .forEach((b) =>
+    b.addEventListener("click", () => showPanel(b.dataset.panel)),
+  );
+document
+  .querySelectorAll("[data-tab]")
+  .forEach((b) =>
+    b.addEventListener("click", () =>
+      showPanel(b.dataset.tab === "bookings" ? "schedule" : b.dataset.tab),
+    ),
+  );
+showPanel("overview");
 $("refresh-approval").addEventListener("click", () => void start());
 $("partner-logout").addEventListener("click", () => window.AppAuth?.logout());
 window.addEventListener("app-locked", lock);

@@ -557,7 +557,7 @@ function serveStatic(request, response) {
   const publicFiles = new Set([
     "/", "/index.html", "/login.html", "/home.html", "/home.js", "/home.css", "/app.html", "/mypage.html", "/mypage.js", "/mypage-model.js", "/mypage.css", "/style.css", "/script.js", "/auth-client.js", "/auth-core.js", "/login-page.js",
     "/clinic-booking-demo.html", "/clinic-booking-demo.css", "/clinic-booking-demo.js", "/clinic-booking-demo-store.js", "/clinic-portal-bookings-demo.js",
-    "/clinic-partner.html", "/clinic-partner.js", "/clinic-partner-auth.js", "/clinic-reservation.html", "/clinic-reservation.js", "/clinic-partner-shared.js", "/admin/clinic-partners.html", "/admin/clinic-partners.js",
+    "/clinic-partner.html", "/clinic-partner.js", "/clinic-partner-profile.js", "/clinic-partner-layout.css", "/clinic-partner-auth.js", "/clinic-reservation.html", "/clinic-reservation.js", "/clinic-partner-shared.js", "/admin/clinic-partners.html", "/admin/clinic-partners.js",
     "/clinic-partner-login.html", "/clinic-partner-register.html", "/clinic-partner-auth-demo.css", "/clinic-partner-auth-demo.js",
     "/clinic-portal-demo.html", "/clinic-portal-demo.css", "/clinic-portal-demo.js",
     "/clinics.html", "/clinic-search.js", "/clinic-search.css", "/account-data.js", "/face-analysis.js", "/input-guard.js", "/simulation-adjustments.js", "/history.html", "/history-page.js", "/history-page.css", "/register.html", "/reset-password.html", "/help.html", "/help.js", "/help.css", "/admin-clinics.html", "/admin-clinics.js", "/admin-clinics.css", "/data/clinics.js", "/data/clinic-details.js",

@@ -472,3 +472,22 @@ test("booking and clinical-history pagination does not omit older records or cro
   assert.equal(ids.length, 121);
   assert.equal(new Set(ids).size, 121);
 });
+
+test("clinic profile drafts persist for approved staff without modifying public listings or accepting role changes", async () => {
+ const {db,service}=await fixture();
+ const original=structuredClone(db.values.get("clinics/clinic-a"));
+ const {profile}=await service.profile(staff.uid);
+ profile.basic.hours="10:00〜18:00";
+ profile.treatments=[{id:"draft-1",name:"テスト施術",part:"鼻",price:10000,days:7,conditions:"税込",risk:"診察時に説明"}];
+ profile.clinicId="clinic-b";profile.status="approved";
+ await service.profile(staff.uid,profile);
+ assert.equal((await service.profile(staff.uid)).profile.treatments[0].name,"テスト施術");
+ assert.equal(db.values.get("clinicPartnerClinics/clinic-a").profileUpdatedBy,staff.uid);
+ assert.deepEqual(db.values.get("clinics/clinic-a"),original);
+ assert.equal(db.values.get("clinicPartnerClinics/clinic-b"),undefined);
+ await assert.rejects(service.profile(identity.uid),e=>e.status===403);
+ const unsafe=structuredClone(profile);unsafe.cases=[{id:"bad",name:"bad",before:"javascript:alert(1)",after:"https://example.com/a.jpg"}];
+ await assert.rejects(service.profile(staff.uid,unsafe),e=>e.status===400);
+ await service.review({uid:"admin"},staff.uid,{status:"revoked",confirmed:true});
+ await assert.rejects(service.profile(staff.uid,profile),e=>e.status===403);
+});
