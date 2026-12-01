@@ -26,7 +26,7 @@ function setupYearDropdown() {
   trigger.className = "sales-year-trigger";
   trigger.setAttribute("aria-haspopup", "listbox");
   trigger.setAttribute("aria-expanded", "false");
-  trigger.innerHTML = `${selected.textContent}<span aria-hidden="true">⌄</span>`;
+  trigger.innerHTML = `${selected.textContent}<span aria-hidden="true"></span>`;
   const options = document.createElement("div");
   options.className = "sales-year-options";
   options.setAttribute("role", "listbox");
