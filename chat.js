@@ -6,6 +6,8 @@ const imageInput = document.getElementById("chat-image");
 const status = document.getElementById("chat-status");
 const summary = document.getElementById("chat-summary");
 const conversation = [];
+document.querySelector('[data-prompt^="鼻"]')?.replaceChildren("鼻の整形");
+document.querySelector('[data-prompt^="二重"]')?.replaceChildren("目の整形");
 // 生成中の状態は入力欄ではなく、会話の表示領域に置く。
 messages.append(status);
 status.classList.add("chat-generating-status");

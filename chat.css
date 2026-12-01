@@ -27,8 +27,8 @@
 @media (max-width: 640px) { .chat-panel { padding: 18px; } .chat-heading { display: block; } .chat-ai-badge { margin-top: 14px; } .chat-composer-tools { flex-wrap: wrap; } .chat-composer-tools small { flex-basis: 100%; order: 3; } .chat-message { max-width: 90%; } }
 
 /* ChatGPT-like conversation layout: the conversation is the primary surface. */
-.chat-layout { max-width: 900px; padding-bottom: 28px; }
-.chat-panel { padding: 0 18px 24px; border: 0; background: transparent; box-shadow: none; display: flex; flex-direction: column; }
+.chat-layout { width: 100%; max-width: none; padding-bottom: 28px; }
+.chat-panel { width: 100%; box-sizing: border-box; padding: 0 clamp(16px, 4vw, 56px) 24px; border: 0; background: transparent; box-shadow: none; display: flex; flex-direction: column; }
 .chat-heading { order: 1; }
 .chat-safety, #chat-access-note { order: 2; }
 .chat-messages { order: 3; }
@@ -36,8 +36,7 @@
 .quick-prompts { order: 5; }
 .chat-composer { order: 6; }
 .chat-panel:has(.chat-message-welcome) .chat-safety,
-.chat-panel:has(.chat-message-welcome) #chat-access-note,
-.chat-panel:has(.chat-message-welcome) .quick-prompts { display: none; }
+.chat-panel:has(.chat-message-welcome) #chat-access-note { display: none; }
 .chat-panel:has(.chat-message-welcome) { min-height: calc(100vh - 120px); }
 .chat-heading { padding: 22px 0 12px; border-bottom: 1px solid var(--line); }
 .chat-heading { display: none; }
