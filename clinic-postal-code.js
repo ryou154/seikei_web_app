@@ -82,7 +82,7 @@ export function setupPostalSearch(doc, request = fetch) {
       if (rows.length === 1 && !address.value.trim()) {
         address.value = rows[0];
         status.textContent =
-          "住所を入力しました。続けて番地・建物名・階数を入力してください。";
+          "住所を入力しました。番地欄と建物名・階数欄を入力してください。";
       } else {
         const blank = doc.createElement("option");
         blank.value = "";
@@ -134,7 +134,7 @@ export function setupPostalSearch(doc, request = fetch) {
       return;
     }
     address.value = choices.value;
-    status.textContent = "続けて番地・建物名・階数を入力してください。";
+    status.textContent = "番地欄と建物名・階数欄を入力してください。";
   });
   return { search };
 }

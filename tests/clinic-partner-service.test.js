@@ -515,3 +515,12 @@ test("first-login password gate requires fresh Firebase proof and cannot be clea
  assert.equal(db.values.get("clinicPartnerMembers/"+staff.uid).passwordChangedAt,new Date(timestamp).toISOString());
  await service.completePasswordChange(staff);await assert.rejects(service.completePasswordChange(identity),e=>e.status===404);
 });
+
+test("registration keeps street and building separate while retaining a compatible full address",async()=>{
+ const db=database(),service=createPartnerService(db);
+ const body={clinicName:"テスト院",name:"担当者",phone:"000",officialUrl:"https://example.invalid/",addressArea:" 大阪府大阪市北区角田町 ",streetAddress:" 7-10 ",buildingName:" テストビル6階 "};
+ const first=await service.apply({uid:"split-address",email:"split@example.invalid"},body);
+ assert.equal(first.application.addressArea,"大阪府大阪市北区角田町");assert.equal(first.application.streetAddress,"7-10");assert.equal(first.application.buildingName,"テストビル6階");assert.equal(first.application.address,"大阪府大阪市北区角田町 7-10 テストビル6階");
+ const second=await service.apply({uid:"no-building",email:"none@example.invalid"},{...body,buildingName:""});assert.equal(second.application.address,"大阪府大阪市北区角田町 7-10");
+ await assert.rejects(service.apply({uid:"missing-street",email:"missing@example.invalid"},{...body,streetAddress:""}),e=>e.status===400);assert.equal(db.values.has("clinicPartnerMembers/missing-street"),false);
+});

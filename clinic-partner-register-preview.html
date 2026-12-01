@@ -106,17 +106,34 @@
           <label id="postal-candidates-label" hidden=""
             >該当する住所<select id="postal-candidates"></select></label
           ><label
-            >クリニックの住所<input
+            >都道府県・市区町村・町域<input
               id="clinic-address"
-              name="address"
+              name="addressArea"
               type="text"
               required=""
-              maxlength="300"
-              autocomplete="street-address"
-              placeholder="都道府県から番地・建物名・階数まで"
+              maxlength="150"
+              autocomplete="address-line1"
+              placeholder="例：大阪府大阪市北区角田町" /></label
+          ><label
+            >番地<input
+              id="clinic-street-address"
+              name="streetAddress"
+              type="text"
+              required=""
+              maxlength="50"
+              autocomplete="address-line2"
+              placeholder="例：7-10" /></label
+          ><label
+            >建物名・階数（任意）<input
+              id="clinic-building-name"
+              name="buildingName"
+              type="text"
+              maxlength="90"
+              autocomplete="address-line3"
+              placeholder="例：HEP NAVIO 6階"
           /></label>
           <p class="auth-footnote">
-            番地・建物名・階数まで入力してください。住所は手入力もできます。
+            郵便番号検索は町域まで入力します。番地と建物名・階数は、それぞれの欄に入力してください。
           </p>
           <p class="postal-credit">
             郵便番号検索：<a
