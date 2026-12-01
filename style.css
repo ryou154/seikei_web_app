@@ -1977,6 +1977,7 @@ body[data-auth-page="register"] .auth-buttons { align-items: center; }
 /* Seven-view After controls: 45-degree and true side-profile buttons share
    the same scan data but request different generated view directions. */
 .directional-after-controls { grid-template-columns: repeat(3, 72px); grid-template-rows: repeat(3, 48px); }
+.directional-generation-summary { margin: 10px 0 0; color: var(--muted); font-size: .86rem; }
 .directional-after-controls .direction-left90 { grid-column: 1; grid-row: 1; }
 .directional-after-controls .direction-up { grid-column: 2; grid-row: 1; }
 .directional-after-controls .direction-right90 { grid-column: 3; grid-row: 1; }

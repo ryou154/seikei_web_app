@@ -1162,7 +1162,7 @@ simulateButton.addEventListener("click", async () => {
       return;
     }
 
-    if (!window.PlanPolicy?.consumeSimulation?.(planType)) {
+    if (typeof window.PlanPolicy?.consumeSimulation === "function" && !window.PlanPolicy.consumeSimulation(planType)) {
       showSimulationError("シミュレーション回数を確認できませんでした。画面を再読み込みしてください。");
       return;
     }
@@ -1616,9 +1616,18 @@ async function renderResult(result) {
   scrollToSimulationResult(comparisonPanel || beforeImage || resultPanel, "start");
 }
 
-async function generateDirectionalAfterImages(result, frontImage) {
+function getResultDirections(result) {
   const planType = window.PlanPolicy?.currentPlanType?.() || "free";
-  const directions = window.PlanPolicy?.getPlanPolicy?.(planType)?.directions || ["front"];
+  const allowed = window.PlanPolicy?.getPlanPolicy?.(planType)?.directions || ["front"];
+  const scanned = Object.keys(result.faceAnalysis?.scan?.views || {});
+  // A completed multi-angle scan is itself evidence that this run was started
+  // with directional access, even if plan state changed in another tab.
+  if (allowed.length < 2 && result.faceAnalysis?.scan?.completed && scanned.length > 1) return scanned;
+  return allowed;
+}
+
+async function generateDirectionalAfterImages(result, frontImage) {
+  const directions = getResultDirections(result);
   const generated = { front: frontImage };
   if (directions.length < 2 || result.profile.imageEngine !== "gemini") return generated;
 
@@ -1688,12 +1697,12 @@ function renderDirectionalAfterViewer(container, frontImage, result, generated =
         </div>
       </div>
     </div>`;
-  if (!isPaidPlan()) {
+  const directions = getResultDirections(result);
+  if (directions.length < 2) {
     container.querySelector(".directional-after-controls")?.remove();
     container.querySelector(".directional-after-status").textContent = "無料プラン：正面のAfter画像";
   } else {
-    const planType = window.PlanPolicy?.currentPlanType?.() || "free";
-    const allowedDirections = new Set(window.PlanPolicy?.getPlanPolicy?.(planType)?.directions || ["front"]);
+    const allowedDirections = new Set(directions);
     container.querySelectorAll(".directional-after-tab").forEach((tab) => {
       if (!allowedDirections.has(tab.dataset.direction)) tab.remove();
     });
@@ -1702,6 +1711,16 @@ function renderDirectionalAfterViewer(container, frontImage, result, generated =
   const image = container.querySelector(".directional-after-image");
   const status = container.querySelector(".directional-after-status");
   const tabs = container.querySelectorAll(".directional-after-tab");
+  if (directions.length > 1) {
+    const generatedCount = Object.keys(generated).filter((direction) => Boolean(generated[direction])).length;
+    const summary = document.createElement("p");
+    summary.className = "directional-generation-summary";
+    summary.setAttribute("role", "status");
+    summary.textContent = generatedCount === directions.length
+      ? `${generatedCount}方向のAfter画像を生成しました。`
+      : `${generatedCount}/${directions.length}方向のAfter画像を生成しました。生成できなかった方向はBefore画像を表示します。`;
+    container.querySelector(".directional-after-viewer")?.append(summary);
+  }
   tabs.forEach((tab) => tab.addEventListener("click", async () => {
     const direction = tab.dataset.direction;
     tabs.forEach((item) => {
