@@ -50,6 +50,7 @@
   }
 
   nav.append(list);
+  document.querySelector(".home-chat-fallback")?.remove();
   const account = document.createElement("div");
   account.className = "common-navigation__account";
   const accountTrigger = document.createElement("button");
