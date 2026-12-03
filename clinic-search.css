@@ -146,3 +146,5 @@ body.clinic-modal-open { overflow:hidden; }
   body.clinic-page .common-navigation__links li { flex:1 1 auto; min-width:0; }
   body.clinic-page .common-navigation__links a { width:100%; }
 }
+
+.clinic-panel .clinic-procedure-conditions > p { white-space:pre-line; }

@@ -224,7 +224,7 @@
   function node(tag,text,className) {const el=document.createElement(tag);if(text!==undefined)el.textContent=text;if(className)el.className=className;return el;}
   function button(label,action,secondary=false) {const b=node('button',label,secondary?'secondary':'');b.type='button';b.addEventListener('click',action);return b;}
   function link(label,url,maps=false) {
-    const href=safeUrl(url,maps);if(!href)return node('span',`${label}：${unknown}`);
+    const href=safeUrl(url,maps);if(!href){const empty=node('span');empty.hidden=true;return empty;}
     const a=node('a',label,'clinic-link-button');a.href=href;a.target='_blank';a.rel='noopener noreferrer';return a;
   }
   function badge(item,fallback={}) {const e=evidence(item,fallback);return node('span',labels[e.verificationStatus],`verification ${e.verificationStatus}`);}
@@ -232,12 +232,24 @@
     const e=evidence(item,fallback), line=node('p',undefined,'note');
     line.append(badge(item,fallback),node('span',` 最終確認日：${display(e.verifiedAt)} `));
     if(!safeUrl(e.sourceUrl))line.append(node('span','出典：'+unknown));
-    if(e.notes)line.append(node('span',' 条件・注意：'+display(e.notes)));
-    if(e.verifiedAt && stale(e.verifiedAt))line.append(node('span',' 情報が古い、または確認日が不正です。再確認が必要です。','warning'));
+    if(knownText(e.notes))line.append(node('span',' 条件・注意：'+knownText(e.notes)));
+    if(knownText(e.verifiedAt) && stale(e.verifiedAt))line.append(node('span',' 情報が古い、または確認日が不正です。再確認が必要です。','warning'));
     parent.append(line);
   }
   function field(parent,label,item,fallback={}) {
-    const group=node('div',undefined,'detail-field');group.append(node('h4',label),node('p',display(item)));metadata(group,item,fallback);parent.append(group);
+    const text=knownText(item);if(!text)return;
+    const group=node('div',undefined,'detail-field'+(label.endsWith('施術条件')?' clinic-procedure-conditions':''));group.append(node('h4',label),node('p',text));metadata(group,item,fallback);parent.append(group);
+  }
+  function knownText(item) {
+    const value=valueOf(item);
+    if(Array.isArray(value))return value.map(knownText).filter(Boolean).join('・');
+    if(value==null||typeof value==='object')return '';
+    const text=String(value).trim();
+    return /^(?:公式サイトで確認できませんでした|確認できませんでした|未確認|未登録|不明|情報なし|記載なし|掲載なし)[。．.!！]?$/.test(text)?'':text;
+  }
+  function appendKnownSection(parent,title,render) {
+    const content=node('section');render(content);
+    if(content.children.length)parent.append(node('h3',title),content);
   }
   function conditions() {
     const data=new FormData(form), number=name=>data.get(name)==='' || data.get(name)==null?null:Number(data.get(name));
@@ -265,7 +277,7 @@
       const meta=node('span',undefined,'clinic-row-meta'),date=new Date(c.verifiedAt);
       const formatted=c.verifiedAt&&Number.isFinite(date.getTime())?new Intl.DateTimeFormat('ja-JP',{year:'numeric',month:'2-digit',day:'2-digit',timeZone:'Asia/Tokyo'}).format(date):unknown;
       const fetched=node('span',`${c.verificationStatus==='automated'?'公式情報取得日':'最終確認日'}：${formatted}`);fetched.title=display(c.verifiedAt);
-      meta.append(node('span',`${c.prefecture} ${c.city}`.trim()),fetched);main.append(heading,meta);
+      meta.append(node('span',`${c.prefecture} ${c.city}`.trim()));if(formatted!==unknown)meta.append(fetched);main.append(heading,meta);
       const chevron=node('span','›','clinic-row-chevron');chevron.setAttribute('aria-hidden','true');
       bar.append(main,chevron);card.append(bar);results.append(card);
     }
@@ -314,57 +326,59 @@
     return [...groups.values()].filter(g=>g.treatments.length||g.pricing.length);
   }
   function detailView(c) {
-    const fragment=node('div');
-    fragment.append(detailControls());
+    const fragment=node('div');fragment.append(detailControls());
     const title=node('h3',c.name);title.id='clinic-detail-title';title.tabIndex=-1;fragment.append(title,badge(c,{sourceUrl:c.officialUrl}));
     if(c.isDemo)fragment.append(node('p','画面確認用の架空データです。実際の医療情報ではありません。','warning'));
-    const basic=node('dl');for(const [label,value]of [['住所',c.address],['電話番号',c.phone],['営業時間',c.openingHours],['営業状態',({OPERATIONAL:'営業中',CLOSED_TEMPORARILY:'一時休業',CLOSED_PERMANENTLY:'閉業'})[c.businessStatus]],['市区町村',c.city],['Google Place ID',c.placeId],['基本情報の最終取得日時',c.placesFetchedAt]])basic.append(node('dt',label),node('dd',display(value)));fragment.append(basic);
+    const basic=node('dl');for(const [label,value]of [['住所',c.address],['電話番号',c.phone],['営業時間',c.openingHours],['営業状態',({OPERATIONAL:'営業中',CLOSED_TEMPORARILY:'一時休業',CLOSED_PERMANENTLY:'閉業'})[c.businessStatus]],['市区町村',c.city],['Google Place ID',c.placeId],['基本情報の最終取得日時',c.placesFetchedAt]])if(knownText(value))basic.append(node('dt',label),node('dd',knownText(value)));if(basic.children.length)fragment.append(basic);
     const actions=node('div',undefined,'actions');actions.append(link(clinicStatus(c)==='verified'?'公式サイトを開く':'公式サイト候補を開く（要確認）',c.officialUrl),link('Google Mapsで確認する',c.googleMapsUrl,true));fragment.append(actions);
     const fallback={verificationStatus:c.legacy?'needs_review':c.verificationStatus||'unverified'};
-    fragment.append(node('h3','部位別の施術・料金'));
     const selectedPart=form.elements.namedItem('part')?.value||'';
     const selectedGroup=({'二重':'目元・二重','目元':'目元・二重','輪郭':'輪郭・小顔','口元':'口元・唇'})[selectedPart]||selectedPart;
     const groups=groupProcedures(c).sort((a,b)=>Number(b.part===selectedGroup)-Number(a.part===selectedGroup));
-    for(const group of groups){
-      if(!group.pricing.length&&!group.treatments.some(t=>t.extraCosts))continue;
-      const section=node('details',undefined,'clinic-part-group');
-      section.open=!selectedPart||group.part===selectedGroup;
-      section.append(node('summary',group.part,'clinic-part-heading'));
-    section.append(node('h3','施術料金・追加費用'));
-
-    for(const p of group.pricing){const price=valueOf(p);let text;
-      if(typeof price==='string')text=price;else {text=p.text || (Number.isFinite(p.amount)?`${p.amount.toLocaleString('ja-JP')}円`:p.minAmount!=null&&p.maxAmount!=null?`${display(p.minAmount)}〜${display(p.maxAmount)}円`:p.minAmount!=null?`${display(p.minAmount)}円から`:unknown);}
-      field(section,`${['group','reference','unconfirmed'].includes(p.scope)?'参考料金（適用要確認）：':''}${p.treatment||'掲載料金'}`,text,evidence(p,fallback));
-      for(const [label,v]of [['料金条件（税込・片側／両側など）',p.conditions],['モニター条件',p.monitorConditions],['麻酔代・薬代などの追加費用',p.extraCosts]])if(valueOf(v))field(section,label,v,evidence(p,fallback));
-    }
-    for(const t of group.treatments)if(t.extraCosts)field(section,`${t.name}の追加費用`,t.extraCosts,evidence(t,fallback));
-
-      fragment.append(section);
-    }
-    fragment.append(node('h3','医師の得意分野・資格'));
-    if(!c.doctors.length)field(fragment,'医師情報',null);for(const d of c.doctors){const source=evidence(d,fallback);for(const [label,v]of [['医師名',d.name],['役職',d.title],['得意分野（公式掲載）',d.specialties],['資格・所属（公式掲載）',d.qualifications]])field(fragment,label,v,source);if(d.profileUrl)fragment.append(link('公式医師プロフィールを開く',d.profileUrl));}
-    fragment.append(node('h3','症例写真'));
-    const gallery=node('div',undefined,'clinic-case-gallery');gallery.id='clinic-case-gallery';gallery.append(node('p','症例写真を読み込み中です。','note'));fragment.append(gallery);
-    fragment.append(node('h3','症例情報'));
-    const cases=array(c.caseInformation).length?array(c.caseInformation):[valueOf(c.caseInformation)];
-    for(const item of cases){const source=evidence(item,evidence(c.caseInformation,fallback));if(!item || typeof item!=='object'){field(fragment,'症例情報',item,source);continue;}if(item.summary)field(fragment,'公式掲載の症例説明',item.summary,source);field(fragment,'対象施術・範囲',item.treatment||item.scope,source);field(fragment,'症例件数',item.count!=null&&item.period?`${item.count}件`:null,source);field(fragment,'集計期間',item.period,source);if(item.scope)field(fragment,'症例の対象範囲',item.scope,source);}
-    for(const item of c.officialCaseLinks||[]){fragment.append(link(`公式症例：${item.name}`,item.sourceUrl));metadata(fragment,item,{verifiedAt:c.verifiedAt,verificationStatus:'needs_review'});}
-    fragment.append(node('h3','ダウンタイム・副作用・リスク'));
-    renderGroup(fragment,c.downtimeAndRisks,[['downtime','ダウンタイム'],['sideEffects','副作用'],['risks','主なリスク']],fallback);
-    fragment.append(node('h3','保証・アフターケア'));
-    renderGroup(fragment,c.warrantyAndAftercare,[['warranty','保証'],['aftercare','アフターケア']],fallback);
+    appendKnownSection(fragment,'部位別の施術・料金',container=>{
+      for(const group of groups){
+        const content=node('div');
+        for(const p of group.pricing){
+          const price=valueOf(p);
+          const amount=typeof price==='string'?price:knownText(p.text)||(Number.isFinite(p.amount)?p.amount.toLocaleString('ja-JP')+'円':p.minAmount!=null&&p.maxAmount!=null?display(p.minAmount)+'〜'+display(p.maxAmount)+'円':p.minAmount!=null?display(p.minAmount)+'円から':null);
+          field(content,(['group','reference','unconfirmed'].includes(p.scope)?'参考料金（適用要確認）：':'')+(p.treatment||'掲載料金'),amount,evidence(p,fallback));
+          const treatment=group.treatments.find(t=>p.treatment&&normalize(t.name)===normalize(p.treatment));
+          procedureConditions(content,p,treatment,fallback,knownText(amount)||!p.treatment?'施術条件':p.treatment+'の施術条件');
+        }
+        for(const t of group.treatments)if(!group.pricing.some(p=>p.treatment&&normalize(p.treatment)===normalize(t.name)))procedureConditions(content,t,null,fallback,t.name+'の施術条件');
+        if(!content.children.length)continue;
+        const section=node('details',undefined,'clinic-part-group');section.open=!selectedPart||group.part===selectedGroup;section.append(node('summary',group.part,'clinic-part-heading'),content);container.append(section);
+      }
+    });
+    appendKnownSection(fragment,'医師の得意分野・資格',content=>{for(const d of c.doctors){const source=evidence(d,fallback);for(const [label,v]of [['医師名',d.name],['役職',d.title],['得意分野（公式掲載）',d.specialties],['資格・所属（公式掲載）',d.qualifications]])field(content,label,v,source);if(safeUrl(d.profileUrl))content.append(link('公式医師プロフィールを開く',d.profileUrl));}});
+    const photoHeading=node('h3','症例写真');photoHeading.id='clinic-case-gallery-heading';photoHeading.hidden=true;
+    const gallery=node('div',undefined,'clinic-case-gallery');gallery.id='clinic-case-gallery';gallery.hidden=true;fragment.append(photoHeading,gallery);
+    appendKnownSection(fragment,'症例情報',content=>{
+      const cases=array(c.caseInformation).length?array(c.caseInformation):[valueOf(c.caseInformation)];
+      for(const item of cases){const source=evidence(item,evidence(c.caseInformation,fallback));if(!item || typeof item!=='object'){field(content,'症例情報',item,source);continue;}if(item.summary)field(content,'公式掲載の症例説明',item.summary,source);field(content,'対象施術・範囲',item.treatment||item.scope,source);field(content,'症例件数',item.count!=null&&item.period?item.count+'件':null,source);field(content,'集計期間',item.period,source);if(item.scope)field(content,'症例の対象範囲',item.scope,source);}
+      for(const item of c.officialCaseLinks||[])if(safeUrl(item.sourceUrl)){content.append(link('公式症例：'+item.name,item.sourceUrl));metadata(content,item,{verifiedAt:c.verifiedAt,verificationStatus:'needs_review'});}
+    });
+    appendKnownSection(fragment,'ダウンタイム・副作用・リスク',content=>renderGroup(content,c.downtimeAndRisks,[['downtime','ダウンタイム'],['sideEffects','副作用'],['risks','主なリスク']],fallback));
+    appendKnownSection(fragment,'保証・アフターケア',content=>renderGroup(content,c.warrantyAndAftercare,[['warranty','保証'],['aftercare','アフターケア']],fallback));
     fragment.append(node('p','掲載情報は各クリニックの公式サイト等を確認した参考情報です。料金・施術内容・リスク・保証条件は変更される場合があります。最新情報は必ず公式サイトまたはカウンセリングで確認してください。本サービスは医療機関や施術効果を保証するものではありません。','note'));
     const officialEvidenceUrl=[c.officialUrl,...c.sources.map(s=>s.sourceUrl||s.url),...c.treatments.map(t=>t.sourceUrl),...c.pricing.map(p=>p.sourceUrl)].find(url=>safeUrl(url));
     const footer=node('div',undefined,'actions clinic-evidence-footer');
     if(!c.isDemo){const bookingLink=node('a','この院の予約受付を確認','button');bookingLink.href='/clinic-reservation.html?clinic='+encodeURIComponent(c.id);actions.append(bookingLink);}footer.append(link('根拠の公式ページを開く',officialEvidenceUrl));fragment.append(footer);
     return fragment;
   }
+  function procedureConditions(parent,record,treatment,fallback,label='施術条件') {
+    const rows=[['施術に関する条件',record.treatmentConditions||record.procedureConditions],['料金条件',record.conditions],['モニター条件',record.monitorConditions],['追加費用',record.extraCosts],['施術に関する条件',treatment?.conditions],['追加費用',treatment?.extraCosts]];
+    const seen=new Set(),lines=[];
+    for(const [title,value]of rows){const text=knownText(value);if(!text||seen.has(text))continue;seen.add(text);lines.push(title+'：'+text);}
+    field(parent,label,lines.join('\n'),evidence(record,fallback));
+  }
   function renderGroup(parent,group,fields,fallback) {
     const raw=valueOf(group),rows=Array.isArray(raw)?raw:[raw];
-    for(const row of rows){const source=evidence(row,evidence(group,fallback));if(row?.treatment)parent.append(node('h4',row.treatment));
-      if(row?.description){field(parent,row.title||'公式掲載情報',row.description,source);continue;}
-      if(typeof row==='string'){field(parent,'掲載情報',row,source);continue;}
-      for(const [key,label]of fields){const v=row?.[key];field(parent,label,key==='downtime'&&v&&typeof v==='object'&&!Object.hasOwn(v,'value')?v.text:v,source);}
+    for(const row of rows){const source=evidence(row,evidence(group,fallback)),content=node('div');
+      if(row?.description)field(content,row.title||'公式掲載情報',row.description,source);
+      else if(typeof row==='string')field(content,'掲載情報',row,source);
+      else for(const [key,label]of fields){const v=row?.[key];field(content,label,key==='downtime'&&v&&typeof v==='object'&&!Object.hasOwn(v,'value')?v.text:v,source);}
+      if(content.children.length){if(knownText(row?.treatment))parent.append(node('h4',row.treatment));parent.append(content);}
     }
   }
   function groupCasePhotos(photos){
@@ -400,7 +414,7 @@
       if(version!==detailVersion)return;
       target.replaceChildren();
       const photos=array(response.photos).filter(p=>safeUrl(p.imageUrl)&&safeUrl(p.sourceUrl));
-      if(!photos.length){target.append(node('p','公式サイトから表示できる症例写真を取得できませんでした。','note'));return;}
+      if(!photos.length){target.hidden=true;return;}target.hidden=false;const heading=document.getElementById('clinic-case-gallery-heading');if(heading)heading.hidden=false;
       target.append(node('p','公式サイト掲載の症例です。撮影時期・施術条件によって結果は異なります。詳細は掲載元で確認してください。','note'));
       const selected=form.elements.namedItem('part')?.value||'';
       const preferred=p=>!selected||array(p.parts).includes(selected)||selected==='二重'&&array(p.parts).includes('目元');
@@ -434,9 +448,9 @@
         appendNext();
       }
       if(selectedGroups.length)renderBatch(target,selectedGroups);
-      else if(selected)target.append(node('p','選択した部位の症例写真は確認できませんでした。','note'));
+
       if(otherGroups.length){renderBatch(others,otherGroups);target.append(others);}
-    }catch{if(version===detailVersion)target.replaceChildren(node('p','症例写真を取得できませんでした。','note'));}
+    }catch{if(version===detailVersion){target.replaceChildren();target.hidden=true;const heading=document.getElementById('clinic-case-gallery-heading');if(heading)heading.hidden=true;}}
   }
   async function showDetail(id,provider=selectedRepository()) {
     if(!detailPanel || detailPending)return;
