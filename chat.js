@@ -37,8 +37,23 @@ historyPanel.innerHTML = "<strong>過去のチャット</strong><div class=\"cha
 content.querySelector(".chat-panel")?.prepend(historyPanel, historyActions);
 function readChatHistory() { try { return JSON.parse(localStorage.getItem(chatHistoryKey) || "[]"); } catch { return []; } }
 function renderChatHistory() {
-  const list = historyPanel.querySelector(".chat-history-list"); list.replaceChildren();
-  readChatHistory().forEach((entry) => { const button = document.createElement("button"); button.type = "button"; button.innerHTML = `<strong>${escapeHtml(entry.title || "相談履歴")}</strong><small>${entry.updatedAt ? new Date(entry.updatedAt).toLocaleString("ja-JP") : ""}</small>`; button.addEventListener("click", () => { currentChatId = entry.id || currentChatId; messages.replaceChildren(status); status.textContent = ""; conversation.splice(0, conversation.length, ...(entry.messages || [])); entry.messages?.forEach((message) => addMessage(message.role, message.text)); summary.hidden = true; historyPanel.hidden = true; }); list.append(button); });
+  const list = historyPanel.querySelector(".chat-history-list");
+  list.replaceChildren();
+  readChatHistory().forEach((entry) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.innerHTML = `<strong>${escapeHtml(entry.title || "相談履歴")}</strong><small>${entry.updatedAt ? new Date(entry.updatedAt).toLocaleString("ja-JP") : ""}</small>`;
+    button.addEventListener("click", () => {
+      currentChatId = entry.id || currentChatId;
+      messages.replaceChildren(status);
+      status.textContent = "";
+      conversation.splice(0, conversation.length, ...(entry.messages || []));
+      conversation.forEach((message) => addMessage(message.role, message.text));
+      summary.hidden = conversation.at(-1)?.role !== "assistant";
+      historyPanel.hidden = true;
+    });
+    list.append(button);
+  });
   if (!list.children.length) { const empty = document.createElement("small"); empty.textContent = "保存されたチャットはありません。"; list.append(empty); }
 }
 function saveChatHistory() { const messagesToSave = conversation.filter((message) => message.role === "user" || message.role === "assistant").slice(-20); if (!messagesToSave.length) return; const history = readChatHistory().filter((entry) => entry.id !== currentChatId); const title = messagesToSave.find((message) => message.role === "user")?.text || "相談履歴"; history.unshift({ id: currentChatId, title: title.slice(0, 28), messages: messagesToSave, updatedAt: Date.now() }); try { localStorage.setItem(chatHistoryKey, JSON.stringify(history)); } catch {} renderChatHistory(); }
