@@ -97,7 +97,7 @@
   position: fixed;
   z-index: 20;
   left: clamp(16px, 4vw, 56px);
-  right: clamp(16px, 4vw, 56px);
+  right: clamp(148px, 12vw, 190px);
   bottom: 16px;
   margin: 0;
   background: #fff;
