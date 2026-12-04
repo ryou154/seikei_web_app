@@ -108,11 +108,14 @@
   scrollbar-gutter: stable;
 }
 .chat-summary,
-.quick-prompts { margin-right: var(--chat-right-inset); }
+.quick-prompts {
+  margin-right: var(--chat-right-inset);
+  margin-left: var(--chat-right-inset);
+}
 .chat-composer {
   position: fixed;
   z-index: 20;
-  left: clamp(16px, 4vw, 56px);
+  left: var(--chat-right-inset);
   right: var(--chat-right-inset);
   bottom: 16px;
   margin: 0;
@@ -122,6 +125,9 @@
 .navigation-help-prompt { position: relative; z-index: 1000; }
 @media (max-width: 640px) {
   .chat-layout { height: calc(100dvh - 92px); min-height: 500px; }
-  .chat-panel { --chat-right-inset: 128px; padding-bottom: 205px; }
+  .chat-panel { --chat-right-inset: 16px; padding-bottom: 205px; }
+  .chat-summary,
+  .quick-prompts { margin-left: 0; margin-right: 0; }
   .chat-composer { bottom: 10px; }
+  .chat-page .navigation-prompts { bottom: 100px; }
 }
