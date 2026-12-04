@@ -20,6 +20,7 @@ function setup() {
   const events = {};
   const readers = [];
   const window = {
+    setTimeout: () => 1,
     AppAuth: { uid: "alice" }, AccountData: { init() {} },
     addEventListener(event, handler) { events[event] = handler; }
   };

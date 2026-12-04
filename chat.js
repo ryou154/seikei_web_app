@@ -1,4 +1,6 @@
 import "./plan-policy.js";
+document.body.classList.add("chat-page");
+window.addEventListener("pageshow", (event) => { if (event.persisted) window.location.reload(); });
 const content = document.getElementById("chat-content");
 const messages = document.getElementById("chat-messages");
 const input = document.getElementById("chat-input");
@@ -6,6 +8,42 @@ const imageInput = document.getElementById("chat-image");
 const status = document.getElementById("chat-status");
 const summary = document.getElementById("chat-summary");
 const conversation = [];
+const chatSimulationRequestKey = "meylon-chat-simulation-request";
+// momokaブランチの動作確認用。本番(main)には持ち込まない。
+const unlimitedChatTesting = true;
+document.querySelector('[data-prompt^="鼻"]')?.replaceChildren("鼻の整形");
+document.querySelector('[data-prompt^="二重"]')?.replaceChildren("目の整形");
+// 生成中の状態は入力欄ではなく、会話の表示領域に置く。
+messages.append(status);
+status.classList.add("chat-generating-status");
+document.querySelector(".home-chat-fallback")?.remove();
+const chatHistoryKey = "meylon-chat-history";
+let currentChatId = `chat-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+const historyToggle = document.createElement("button");
+historyToggle.type = "button";
+historyToggle.className = "chat-history-toggle";
+historyToggle.textContent = "☰ 過去のチャット";
+const newChatButton = document.createElement("button");
+newChatButton.type = "button";
+newChatButton.className = "chat-new-toggle";
+newChatButton.textContent = "＋ 新しいチャット";
+const historyActions = document.createElement("div");
+historyActions.className = "chat-history-actions";
+historyActions.append(historyToggle, newChatButton);
+const historyPanel = document.createElement("aside");
+historyPanel.className = "chat-history-panel";
+historyPanel.hidden = true;
+historyPanel.innerHTML = "<strong>過去のチャット</strong><div class=\"chat-history-list\"></div>";
+content.querySelector(".chat-panel")?.prepend(historyPanel, historyActions);
+function readChatHistory() { try { return JSON.parse(localStorage.getItem(chatHistoryKey) || "[]"); } catch { return []; } }
+function renderChatHistory() {
+  const list = historyPanel.querySelector(".chat-history-list"); list.replaceChildren();
+  readChatHistory().forEach((entry) => { const button = document.createElement("button"); button.type = "button"; button.innerHTML = `<strong>${escapeHtml(entry.title || "相談履歴")}</strong><small>${entry.updatedAt ? new Date(entry.updatedAt).toLocaleString("ja-JP") : ""}</small>`; button.addEventListener("click", () => { currentChatId = entry.id || currentChatId; messages.replaceChildren(status); status.textContent = ""; conversation.splice(0, conversation.length, ...(entry.messages || [])); entry.messages?.forEach((message) => addMessage(message.role, message.text)); summary.hidden = true; historyPanel.hidden = true; }); list.append(button); });
+  if (!list.children.length) { const empty = document.createElement("small"); empty.textContent = "保存されたチャットはありません。"; list.append(empty); }
+}
+function saveChatHistory() { const messagesToSave = conversation.filter((message) => message.role === "user" || message.role === "assistant").slice(-20); if (!messagesToSave.length) return; const history = readChatHistory().filter((entry) => entry.id !== currentChatId); const title = messagesToSave.find((message) => message.role === "user")?.text || "相談履歴"; history.unshift({ id: currentChatId, title: title.slice(0, 28), messages: messagesToSave, updatedAt: Date.now() }); try { localStorage.setItem(chatHistoryKey, JSON.stringify(history)); } catch {} renderChatHistory(); }
+historyToggle.addEventListener("click", () => { historyPanel.hidden = !historyPanel.hidden; if (!historyPanel.hidden) renderChatHistory(); });
+newChatButton.addEventListener("click", () => { saveChatHistory(); currentChatId = `chat-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`; conversation.splice(0, conversation.length); messages.replaceChildren(status); status.textContent = ""; summary.hidden = true; input.value = ""; imageInput.value = ""; historyPanel.hidden = true; addMessage("assistant", "何を相談しましょうか？", true); input.focus(); });
 const accessDialog = document.createElement("dialog");
 accessDialog.style.cssText = "border:1px solid #cfe3ea;border-radius:12px;padding:28px;max-width:460px;color:#173c4e;box-shadow:0 20px 60px rgba(23,60,78,.2)";
 accessDialog.innerHTML = "<h2>チャット相談は有料プラン限定です</h2><p>この画面は有料プランのユーザーのみ利用できます。</p><div><button type=\"button\" data-plan-link>有料プランに変更する</button><button type=\"button\" data-home-link>ホーム画面に戻る</button></div>";
@@ -14,40 +52,92 @@ accessDialog.querySelector("[data-plan-link]").addEventListener("click", () => {
 accessDialog.querySelector("[data-home-link]").addEventListener("click", () => { location.href = "/home.html"; });
 const accessNote = document.createElement("p"); accessNote.id = "chat-access-note"; content.querySelector("section")?.insertBefore(accessNote, messages);
 function updateAccess() { const planType = window.PlanPolicy?.currentPlanType?.() || "free"; const plan = window.PlanPolicy?.getPlanPolicy?.(planType); const allowed = Boolean(plan?.chatLimit); content.hidden = !allowed; if (!allowed && !accessDialog.open) accessDialog.showModal(); if (allowed && accessDialog.open) accessDialog.close(); accessNote.textContent = allowed ? `現在のプラン：${planType === "trial" ? "無料トライアル" : planType === "annual" ? "年額プラン" : "月額プラン"}` : ""; input.disabled = !allowed; imageInput.disabled = !allowed; document.querySelector("#chat-form button")?.toggleAttribute("disabled", !allowed); }
-function escapeHtml(text) { return text.replace(/[&<>\"]/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;" }[char])); }
-function formatAssistantText(text) {
-  return escapeHtml(text).split(/\n{2,}/).map((block) => {
-    let html = block.trim().replace(/^###\s+(.+)$/gm, "<h3>$1</h3>").replace(/^##\s+(.+)$/gm, "<h3>$1</h3>").replace(/^#\s+(.+)$/gm, "<h3>$1</h3>");
-    html = html.replace(/^\*\s+(.+)$/gm, "<li>$1</li>").replace(/(<li>.*<\/li>\n?)+/g, (list) => `<ul>${list}</ul>`);
-    html = html.replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>").replace(/\n/g, "<br>");
-    return `<div>${html}</div>`;
-  }).join("");
+function escapeHtml(value) { return value.replace(/[&<>"']/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[character])); }
+function formatChatText(text) { return escapeHtml(text).replace(/^#{1,6}\s*(.+)$/gm, "<strong class=\"chat-heading-line\">$1</strong>").replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>").replace(/__(.+?)__/g, "<strong>$1</strong>").replace(/^---+$/gm, "").replace(/\n/g, "<br>"); }
+function addMessage(role, text, welcome = false) { const item = document.createElement("p"); item.className = `chat-message chat-message-${role}${welcome ? " chat-message-welcome" : ""}`; item.innerHTML = formatChatText(text); messages.append(item); messages.scrollTop = messages.scrollHeight; return item; }
+function summarizeForSimulation(responseText, userText = "") {
+  const source = `${userText}\n${responseText}`.replace(/\\(?=\r?\n)/g, "").replace(/\*\*(.*?)\*\*/g, "$1").replace(/__(.*?)__/g, "$1").replace(/\s+/g, " ").trim();
+  if (!source) return "";
+  const areas = [];
+  const goals = [];
+  if (/二重|目元|まぶた|目頭|目尻|涙袋/.test(source)) {
+    areas.push("目元");
+    if (/二重/.test(source)) goals.push("二重のラインを整える");
+    if (/ぱっちり|大きく/.test(source)) goals.push("目を大きく見せる");
+    if (/目頭/.test(source)) goals.push("目頭の印象を整える");
+    if (/目尻|たれ目|つり目/.test(source)) goals.push("目尻の印象を整える");
+    if (/涙袋/.test(source)) goals.push("涙袋を自然に整える");
+  }
+  if (/鼻|鼻筋|鼻先|小鼻/.test(source)) {
+    areas.push("鼻");
+    if (/鼻筋|高さ|高く/.test(source)) goals.push("鼻筋・高さを整える");
+    if (/鼻先/.test(source)) goals.push("鼻先を整える");
+    if (/小鼻|鼻翼/.test(source)) goals.push("小鼻をすっきり見せる");
+  }
+  if (/輪郭|フェイスライン|頬|エラ|あご|顎/.test(source)) {
+    areas.push("輪郭");
+    if (/シャープ|すっきり|細く/.test(source)) goals.push("輪郭をすっきり・シャープに見せる");
+    if (/エラ/.test(source)) goals.push("エラの張りを目立ちにくくする");
+    if (/あご|顎/.test(source)) goals.push("あごの形を整える");
+  }
+  const procedureNames = ["埋没法", "二重切開", "全切開", "目頭切開", "目尻切開", "隆鼻術", "鼻尖形成", "小鼻縮小", "ヒアルロン酸", "プロテーゼ", "糸リフト", "脂肪吸引"];
+  const procedures = procedureNames.filter((name) => source.includes(name)).slice(0, 3);
+  if (!areas.length && !goals.length && !procedures.length) return source.slice(0, 240);
+  const result = [];
+  if (areas.length) result.push(`部位：${[...new Set(areas)].join("・")}`);
+  if (goals.length) result.push(`希望：${[...new Set(goals)].slice(0, 4).join("、")}`);
+  if (procedures.length) result.push(`施術候補：${procedures.join("、")}`);
+  return result.join("。 ").slice(0, 360).trim();
 }
-function addDemoReport() {
-  addMessage("user", "二重や目元の印象を自然に整えたいです。ダウンタイムも気になります。");
-  const report = document.createElement("div");
-  report.className = "chat-answer-report";
-  report.innerHTML = "<p>ご希望を整理しました。自然な変化を重視する場合は、医師に次の点を確認するとよさそうです。</p><div class=\"answer-card\"><strong>相談内容</strong><span>二重・目元 / 自然な印象 / ダウンタイムを抑えたい</span></div><div class=\"answer-card\"><strong>検討候補</strong><span>埋没法など、切開を伴わない方法を候補として相談</span></div><div class=\"answer-card answer-card-warning\"><strong>注意点</strong><span>まぶたの状態によって適した方法や経過は異なります。効果やリスクは医師に確認してください。</span></div><div class=\"answer-card\"><strong>医師に聞くこと</strong><span>希望する二重幅、元に戻る可能性、腫れや内出血の期間</span></div>";
-  messages.append(report);
-  document.getElementById("chat-summary")?.removeAttribute("hidden");
-}
-function addMessage(role, text) { const item = document.createElement("div"); item.className = `chat-message chat-message-${role}`; if (role === "assistant") item.innerHTML = formatAssistantText(text); else item.textContent = text; messages.append(item); messages.scrollTop = messages.scrollHeight; }
 function readImage() { const file = imageInput.files?.[0]; return file ? new Promise((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(reader.result); reader.onerror = reject; reader.readAsDataURL(file); }) : Promise.resolve(null); }
+function showMessageFromStart(item) {
+  window.requestAnimationFrame(() => {
+    item.scrollIntoView({ behavior: "smooth", block: "start" });
+    window.scrollBy(0, -12);
+  });
+}
 async function sendChat(event) {
   event.preventDefault();
   const text = input.value.trim(); if (!text) return;
   const planType = window.PlanPolicy?.currentPlanType?.() || "free";
   const plan = window.PlanPolicy?.getPlanPolicy?.(planType);
-  if (!plan || !window.PlanPolicy.consumeChat(planType)) { status.textContent = plan?.chatLimit === 0 ? "チャット相談は有料プランまたは無料トライアルで利用できます。" : `今月のチャット相談回数（${plan.chatLimit}回）を使い切りました。`; return; }
+  if (!plan || (!unlimitedChatTesting && !window.PlanPolicy.consumeChat(planType))) { status.textContent = plan?.chatLimit === 0 ? "チャット相談は有料プランまたは無料トライアルで利用できます。" : `今月のチャット相談回数（${plan.chatLimit}回）を使い切りました。`; return; }
+  summary.hidden = true;
   const image = await readImage();
-  conversation.push({ role: "user", text }); addMessage("user", image ? `${text}\n（顔画像を添付）` : text); input.value = ""; imageInput.value = ""; status.textContent = "回答を生成しています…";
-  try { const response = await window.AppAuth.fetch("/api/gemini-chat", { method: "POST", headers: { "Content-Type": "application/json", "X-Meylon-Plan": planType }, body: JSON.stringify({ messages: conversation, image }) }); const data = await response.json(); if (!response.ok) throw new Error(data.error || "相談に失敗しました。"); conversation.push({ role: "assistant", text: data.message }); addMessage("assistant", data.message); summary.hidden = false; status.textContent = ""; }
+  conversation.push({ role: "user", text }); messages.querySelector(".chat-message-welcome")?.remove(); addMessage("user", image ? `${text}\n（顔画像を添付）` : text); messages.append(status); input.value = ""; imageInput.value = ""; status.textContent = "回答を生成しています…";
+  try {
+    const response = await window.AppAuth.fetch("/api/gemini-chat", { method: "POST", headers: { "Content-Type": "application/json", "X-Meylon-Plan": planType }, body: JSON.stringify({ messages: conversation, image }) });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || "相談に失敗しました。");
+    conversation.push({ role: "assistant", text: data.message });
+    const assistantMessage = addMessage("assistant", data.message);
+    saveChatHistory();
+    summary.hidden = false;
+    status.textContent = "";
+    showMessageFromStart(assistantMessage);
+  }
   catch (error) { status.textContent = error.message || "相談に失敗しました。"; }
 }
-addMessage("assistant", "こんにちは。気になる部位や、なりたい印象を教えてください。施術の候補を一緒に整理します。");
-if (new URLSearchParams(location.search).get("demo") === "1") addDemoReport();
+addMessage("assistant", "何を相談しましょうか？", true);
 document.querySelectorAll("[data-prompt]").forEach((button) => button.addEventListener("click", () => { input.value = button.dataset.prompt; input.focus(); }));
-document.getElementById("chat-simulate")?.addEventListener("click", () => { location.href = "/app.html#input-title"; });
+document.getElementById("chat-simulate")?.addEventListener("click", () => {
+  const assistantMessages = conversation.filter((message) => message.role === "assistant").map((message) => message.text.trim()).filter(Boolean);
+  const userMessages = conversation.filter((message) => message.role === "user").map((message) => message.text.trim()).filter(Boolean);
+  const text = summarizeForSimulation(assistantMessages.at(-1), userMessages.at(-1)) || userMessages.at(-1) || "";
+  if (text) {
+    try {
+      const handoff = JSON.stringify({ text, sourceText: assistantMessages.at(-1) || "", userText: userMessages.at(-1) || "", createdAt: Date.now() });
+      localStorage.setItem(chatSimulationRequestKey, handoff);
+      sessionStorage.setItem(chatSimulationRequestKey, handoff);
+    } catch {}
+  }
+  location.href = "/app.html#input-title";
+});
 document.getElementById("chat-summary-close")?.addEventListener("click", () => { summary.hidden = true; });
 document.getElementById("chat-form").addEventListener("submit", sendChat);
+input.addEventListener("keydown", (event) => {
+  if (event.key !== "Enter" || event.shiftKey || event.isComposing) return;
+  event.preventDefault();
+  document.getElementById("chat-form").requestSubmit();
+});
 window.addEventListener("app-authorized", updateAccess); window.addEventListener("storage", updateAccess); updateAccess();

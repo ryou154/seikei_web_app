@@ -12,7 +12,7 @@ function setup(){
   });}return nodes.get(id);
  };
  const indicators=['capture','conditions','result'].map(step=>{const n=node('indicator-'+step);n.dataset.stepIndicator=step;return n;});
- const window={AppAuth:{uid:'test-user'},AccountData:{init(){}},addEventListener:(key,fn)=>events[key]=fn,requestAnimationFrame:fn=>fn()};
+ const window={AppAuth:{uid:'test-user'},AccountData:{init(){}},addEventListener:(key,fn)=>events[key]=fn,requestAnimationFrame:fn=>fn(),setTimeout:()=>1};
  class AudioStub { constructor() { this.currentTime=0; } play() { return Promise.resolve(); } pause() {} }
  const context=vm.createContext({window,document:{getElementById:node,querySelector:s=>node(s.slice(1)),querySelectorAll:s=>s==='[data-step-indicator]'?indicators:[],body:node('body')},console,Audio:AudioStub,setTimeout:()=>1,clearTimeout(){},setInterval:()=>1,clearInterval(){}});
  vm.runInContext(fs.readFileSync('script.js','utf8'),context);
