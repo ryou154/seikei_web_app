@@ -85,19 +85,35 @@
 .chat-composer-tools button::before { content: ""; display: block; width: 24px; height: 24px; background: currentColor; -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M3 11.5 20 3l-3.8 18-5.4-6.1L3 11.5Zm7.8 3.4L20 3' fill='none' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M3 11.5 20 3l-3.8 18-5.4-6.1L3 11.5Zm7.8 3.4L20 3' fill='none' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/contain no-repeat; transform: rotate(-8deg); }
 
 /* Keep the composer visible while scrolling without letting prompt buttons cover it. */
-.chat-panel { padding-bottom: 190px; }
+.chat-layout {
+  height: calc(100dvh - 92px);
+  min-height: 520px;
+  overflow: hidden;
+  padding-bottom: 0;
+}
+.chat-panel {
+  --chat-right-inset: clamp(128px, 9vw, 150px);
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  padding-bottom: 190px;
+}
 .quick-prompts { z-index: 1; }
 .chat-messages {
-  max-height: calc(100vh - 330px);
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: none;
   overflow-y: auto;
   padding-bottom: 24px;
   scrollbar-gutter: stable;
 }
+.chat-summary,
+.quick-prompts { margin-right: var(--chat-right-inset); }
 .chat-composer {
   position: fixed;
   z-index: 20;
   left: clamp(16px, 4vw, 56px);
-  right: clamp(148px, 12vw, 190px);
+  right: var(--chat-right-inset);
   bottom: 16px;
   margin: 0;
   background: #fff;
@@ -105,7 +121,7 @@
 .navigation-prompts { z-index: 100; }
 .navigation-help-prompt { position: relative; z-index: 1000; }
 @media (max-width: 640px) {
-  .chat-panel { padding-bottom: 205px; }
-  .chat-messages { max-height: calc(100vh - 350px); }
+  .chat-layout { height: calc(100dvh - 92px); min-height: 500px; }
+  .chat-panel { --chat-right-inset: 128px; padding-bottom: 205px; }
   .chat-composer { bottom: 10px; }
 }

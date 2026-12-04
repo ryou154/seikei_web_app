@@ -81,6 +81,11 @@ function summarizeForSimulation(responseText, userText = "") {
   return result.join("。 ").slice(0, 360).trim();
 }
 function readImage() { const file = imageInput.files?.[0]; return file ? new Promise((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(reader.result); reader.onerror = reject; reader.readAsDataURL(file); }) : Promise.resolve(null); }
+function showMessageFromStart(item) {
+  window.requestAnimationFrame(() => {
+    messages.scrollTop = Math.max(0, item.offsetTop - 12);
+  });
+}
 async function sendChat(event) {
   event.preventDefault();
   const text = input.value.trim(); if (!text) return;
@@ -90,7 +95,17 @@ async function sendChat(event) {
   summary.hidden = true;
   const image = await readImage();
   conversation.push({ role: "user", text }); messages.querySelector(".chat-message-welcome")?.remove(); addMessage("user", image ? `${text}\n（顔画像を添付）` : text); messages.append(status); input.value = ""; imageInput.value = ""; status.textContent = "回答を生成しています…";
-  try { const response = await window.AppAuth.fetch("/api/gemini-chat", { method: "POST", headers: { "Content-Type": "application/json", "X-Meylon-Plan": planType }, body: JSON.stringify({ messages: conversation, image }) }); const data = await response.json(); if (!response.ok) throw new Error(data.error || "相談に失敗しました。"); conversation.push({ role: "assistant", text: data.message }); addMessage("assistant", data.message); saveChatHistory(); summary.hidden = false; status.textContent = ""; }
+  try {
+    const response = await window.AppAuth.fetch("/api/gemini-chat", { method: "POST", headers: { "Content-Type": "application/json", "X-Meylon-Plan": planType }, body: JSON.stringify({ messages: conversation, image }) });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || "相談に失敗しました。");
+    conversation.push({ role: "assistant", text: data.message });
+    const assistantMessage = addMessage("assistant", data.message);
+    saveChatHistory();
+    summary.hidden = false;
+    status.textContent = "";
+    showMessageFromStart(assistantMessage);
+  }
   catch (error) { status.textContent = error.message || "相談に失敗しました。"; }
 }
 addMessage("assistant", "何を相談しましょうか？", true);
