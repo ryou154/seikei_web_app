@@ -87,6 +87,12 @@
 /* Keep the composer visible while scrolling without letting prompt buttons cover it. */
 .chat-panel { padding-bottom: 190px; }
 .quick-prompts { z-index: 1; }
+.chat-messages {
+  max-height: calc(100vh - 330px);
+  overflow-y: auto;
+  padding-bottom: 24px;
+  scrollbar-gutter: stable;
+}
 .chat-composer {
   position: fixed;
   z-index: 20;
@@ -94,9 +100,12 @@
   right: clamp(16px, 4vw, 56px);
   bottom: 16px;
   margin: 0;
-  background: rgba(255, 255, 255, .98);
+  background: #fff;
 }
+.navigation-prompts { z-index: 100; }
+.navigation-help-prompt { position: relative; z-index: 1000; }
 @media (max-width: 640px) {
   .chat-panel { padding-bottom: 205px; }
+  .chat-messages { max-height: calc(100vh - 350px); }
   .chat-composer { bottom: 10px; }
 }
