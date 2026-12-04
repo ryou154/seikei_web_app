@@ -95,7 +95,7 @@ document.getElementById("chat-simulate")?.addEventListener("click", () => {
   const text = summarizeForSimulation(assistantMessages.at(-1)) || userMessages.at(-1) || "";
   if (text) {
     try {
-      localStorage.setItem(chatSimulationRequestKey, JSON.stringify({ text, createdAt: Date.now() }));
+      localStorage.setItem(chatSimulationRequestKey, JSON.stringify({ text, sourceText: assistantMessages.at(-1) || "", createdAt: Date.now() }));
     } catch {}
   }
   location.href = "/app.html#input-title";

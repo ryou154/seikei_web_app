@@ -36,6 +36,24 @@ const cameraScanSteps = document.getElementById("camera-scan-steps");
 const cameraScanProgressBar = document.getElementById("camera-scan-progress-bar");
 const requestTextInput = document.getElementById("request-text");
 const chatSimulationRequestKey = "meylon-chat-simulation-request";
+const chatDetailKeywords = {
+  "shorten-face": ["面長", "顔が長", "縦長"], "slim-cheeks": ["頬", "ほほ", "頬骨", "ほっそり"], "soften-jaw": ["エラ"], "shorten-chin": ["顎先", "あご先", "顎を短"], "sharpen-jawline": ["フェイスライン", "輪郭", "シャープ"],
+  "open-eyes": ["ぱっちり", "目を大き", "目元を大き"], "raise-eye-corners": ["目尻を上", "つり目", "上向きの目"], "soften-eye-corners": ["たれ目", "目尻をやわらか"], "balance-eyes": ["目の左右差", "左右の目"], "emphasize-under-eye": ["涙袋"],
+  "straighten-nose": ["鼻筋", "鼻を高", "鼻筋を通"], "slim-nose-wings": ["小鼻", "鼻翼"], "refine-nose-tip": ["鼻先", "鼻を細"],
+  "lift-mouth-corners": ["口角"], "fuller-lips": ["唇", "リップ"], "soften-mouth": ["口元を控え", "口元を小さ"], "round-forehead": ["おでこに丸み", "額に丸み"], "smooth-forehead": ["おでこの凹凸", "額の凹凸"],
+  "balance-face-length": ["顔の縦横比", "顔全体のバランス"], "center-face": ["顔の中心", "中心のずれ", "左右非対称"], "balance-cheekbones": ["頬骨"], "soften-face-outline": ["輪郭の角", "輪郭をやわらか"],
+  "balance-brows": ["眉の左右差"], "lower-brow-distance": ["眉と目の距離"], "brighten-eyes": ["目元を明る", "明るい目元"], "reduce-eye-fatigue": ["疲れた目元", "目元の疲れ"],
+  "smooth-skin": ["肌をなめらか", "肌の質感をなめらか"], "natural-skin-texture": ["肌の質感を残", "自然な肌"], "reduce-shine": ["テカリ"], "soften-shadows": ["顔の影"],
+  "hair-removal-after": ["脱毛後"], "reduce-facial-hair-shadow": ["産毛", "ひげの影"], "even-skin-tone": ["色むら", "肌の色を均一"], "reduce-redness": ["赤み"], "bright-clear-skin": ["明るく清潔", "透明感"]
+};
+function checkDetailsFromChat(text) {
+  const normalized = String(text || "").replace(/\s+/g, "");
+  if (!normalized) return;
+  document.querySelectorAll('input[name="detail-option"]').forEach((field) => {
+    const keywords = chatDetailKeywords[field.value] || [];
+    if (keywords.some((keyword) => normalized.includes(keyword))) field.checked = true;
+  });
+}
 function applyChatSimulationRequest() {
   if (!requestTextInput) return;
   try {
@@ -43,6 +61,7 @@ function applyChatSimulationRequest() {
     if (!saved?.text) return;
     requestTextInput.value = saved.text;
     requestTextInput.dispatchEvent(new Event("input", { bubbles: true }));
+    checkDetailsFromChat([saved.text, saved.sourceText].filter(Boolean).join("\n"));
     localStorage.removeItem(chatSimulationRequestKey);
   } catch {}
 }
