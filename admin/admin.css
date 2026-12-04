@@ -102,6 +102,7 @@ body.sidebar-open .admin-sidebar-overlay { display: block; position: fixed; z-in
 .sales-year-options[hidden] { display: none; }
 .sales-year-options button { width: 100%; border: 0; border-radius: 5px; text-align: left; }
 .sales-dialog h2 { margin: 0 0 8px; }
+.sales-dialog .sales-year-picker { display: none !important; }
 .dialog-close { float: right; border: 0; background: transparent; color: #456879; font-size: 26px; cursor: pointer; }
 .sales-chart { min-height: 260px; margin-top: 18px; }
 .sales-line-chart { display: block; width: 100%; height: auto; overflow: visible; }
