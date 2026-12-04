@@ -47,3 +47,11 @@ test("older plan labels retain their monthly and annual access", () => {
   storage.delete("seikei-selected-plan");
   storage.delete("meylon-trial-started-at");
 });
+
+test("legacy free-trial labels migrate to the seven-direction trial policy", () => {
+  storage.set("seikei-selected-plan", "無料トライアル");
+  storage.set("meylon-trial-started-at", String(Date.now() - 1000));
+  assert.equal(policy.currentPlanType(), "trial");
+  assert.equal(policy.isPaidPlan(policy.currentPlanType()), true);
+  assert.equal(policy.getPlanPolicy(policy.currentPlanType()).directions.length, 7);
+});

@@ -72,7 +72,7 @@ function normalizePlan(input, previous = null, now = Date.now()) {
   if (!["free", "monthly", "annual"].includes(input.planType)) throw new InputError("プランを選択してください。");
   const planType = input.planType;
   const samePlan = previous?.planType === planType;
-  if (planType === "free") return { planType, startedAt: null, endsAt: null, trialStartedAt: previous?.trialStartedAt || null, cancelled: false, updatedAt: new Date(now).toISOString() };
+  if (planType === "free") return { planType, startedAt: null, endsAt: null, trialStartedAt: null, cancelled: false, updatedAt: new Date(now).toISOString() };
   return {
     planType,
     startedAt: samePlan ? previous.startedAt : now,
@@ -83,9 +83,10 @@ function normalizePlan(input, previous = null, now = Date.now()) {
   };
 }
 function effectivePlanType(plan, now = Date.now()) {
-  if (!plan || plan.planType === "free") return "free";
+  if (!plan) return "free";
   if (plan.cancelled && plan.endsAt && now >= plan.endsAt) return "free";
   if (plan.trialStartedAt && now < plan.trialStartedAt + 30 * 24 * 60 * 60 * 1000) return "trial";
+  if (plan.planType === "free") return "free";
   return plan.planType;
 }
 function optionalScore(value) {

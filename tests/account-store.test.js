@@ -108,6 +108,13 @@ test("plan selections persist per authenticated account and cancellation keeps t
   assert.equal(cancelled.data.plan.endsAt, selected.data.plan.endsAt);
   assert.equal((await handlerA(req("PUT", "/api/account/plan", { planType: "forged" }))).status, 400);
 });
+test("an active trial grants paid entitlements even when legacy data says free", () => {
+  const now = Date.now();
+  const activeTrial = { planType: "free", trialStartedAt: now - 1000 };
+  assert.equal(effectivePlanType(activeTrial, now), "trial");
+  assert.equal(effectivePlanType({ ...activeTrial, trialStartedAt: now - 31 * 24 * 60 * 60 * 1000 }, now), "free");
+  assert.equal(normalizePlan({ planType: "free" }, activeTrial, now).trialStartedAt, null);
+});
 test("history supports idempotent save, limit and deletion", async () => {
   const { handler } = setup();
   for (let index = 0; index < HISTORY_LIMIT + 2; index++) {

@@ -13,14 +13,15 @@ let subscription = null;
 let initializedUid = null;
 const labels = { free: "無料プラン", monthly: "月額プラン", annual: "年額プラン" };
 function effectiveType(plan) {
-  if (!plan || plan.planType === "free") return "free";
+  if (!plan) return "free";
   if (plan.cancelled && plan.endsAt && Date.now() >= plan.endsAt) return "free";
   if (plan.trialStartedAt && Date.now() < plan.trialStartedAt + 30 * 24 * 60 * 60 * 1000) return "trial";
+  if (plan.planType === "free") return "free";
   return plan.planType;
 }
 function legacyPlan() {
   const selected = localStorage.getItem("seikei-selected-plan");
-  const planType = ["年額プラン", "プレミアム"].includes(selected) ? "annual" : ["月額プラン", "スタンダード"].includes(selected) ? "monthly" : "free";
+  const planType = ["年額プラン", "プレミアム"].includes(selected) ? "annual" : ["月額プラン", "スタンダード", "無料トライアル"].includes(selected) ? "monthly" : "free";
   return { planType, startedAt: Number(localStorage.getItem("meylon-plan-started-at")) || null, endsAt: Number(localStorage.getItem("meylon-plan-ends-at")) || null, trialStartedAt: Number(localStorage.getItem("meylon-trial-started-at")) || null, cancelled: localStorage.getItem("meylon-plan-cancelled") === "true" };
 }
 function applySubscription(plan) {
