@@ -82,6 +82,7 @@ async function sendChat(event) {
   const planType = window.PlanPolicy?.currentPlanType?.() || "free";
   const plan = window.PlanPolicy?.getPlanPolicy?.(planType);
   if (!plan || (!unlimitedChatTesting && !window.PlanPolicy.consumeChat(planType))) { status.textContent = plan?.chatLimit === 0 ? "チャット相談は有料プランまたは無料トライアルで利用できます。" : `今月のチャット相談回数（${plan.chatLimit}回）を使い切りました。`; return; }
+  summary.hidden = true;
   const image = await readImage();
   conversation.push({ role: "user", text }); messages.querySelector(".chat-message-welcome")?.remove(); addMessage("user", image ? `${text}\n（顔画像を添付）` : text); messages.append(status); input.value = ""; imageInput.value = ""; status.textContent = "回答を生成しています…";
   try { const response = await window.AppAuth.fetch("/api/gemini-chat", { method: "POST", headers: { "Content-Type": "application/json", "X-Meylon-Plan": planType }, body: JSON.stringify({ messages: conversation, image }) }); const data = await response.json(); if (!response.ok) throw new Error(data.error || "相談に失敗しました。"); conversation.push({ role: "assistant", text: data.message }); addMessage("assistant", data.message); saveChatHistory(); summary.hidden = false; status.textContent = ""; }
