@@ -16,10 +16,11 @@
   const element = (id) => document.getElementById(id);
 
   async function request(path, options = {}) {
+    const planType = window.PlanPolicy?.currentPlanType?.() || "free";
     const response = await window.AppAuth.fetch(path, {
       ...options,
       cache: "no-store",
-      headers: options.body ? { "Content-Type": "application/json" } : undefined
+      headers: { ...(options.body ? { "Content-Type": "application/json" } : {}), "X-Meylon-Plan": planType }
     });
     const data = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(data.error || "クラウド保存を利用できませんでした。");
@@ -36,9 +37,7 @@
     const prompt = document.querySelector(".plan-prompt-bubble");
     if (!prompt) return;
     let hasPaidPlan = false;
-    try {
-      hasPaidPlan = ["月額プラン", "年額プラン"].includes(localStorage.getItem("seikei-selected-plan"));
-    } catch {}
+    try { hasPaidPlan = window.PlanPolicy?.isPaidPlan?.(window.PlanPolicy.currentPlanType()) || false; } catch {}
     prompt.hidden = hasPaidPlan;
   }
 
@@ -46,10 +45,11 @@
     const name = element("current-plan-name");
     const detail = element("current-plan-detail");
     if (!name || !detail) return;
-    let plan = "無料プラン";
-    try { plan = localStorage.getItem("seikei-selected-plan") || plan; } catch {}
+    const planType = window.PlanPolicy?.currentPlanType?.() || "free";
+    const plan = { free: "無料プラン", trial: "無料トライアル", monthly: "月額プラン", annual: "年額プラン" }[planType];
     const details = {
       "無料プラン": "正面撮影・月10回まで",
+      "無料トライアル": "7方向・10回・チャット相談",
       "月額プラン": "月30回・7方向・広告なし",
       "年額プラン": "365回・7方向・広告なし"
     };
@@ -57,29 +57,34 @@
     detail.textContent = details[plan] || details["無料プラン"];
   }
 
-  function selectPlan(button) {
-    try {
-      if (["月額プラン", "年額プラン"].includes(button.dataset.plan)) {
-        localStorage.setItem("seikei-selected-plan", button.dataset.plan);
-      } else {
-        localStorage.removeItem("seikei-selected-plan");
-      }
-    } catch {}
+  async function selectPlan(button) {
+    await window.PlanPolicy.setPlan(button.dataset.plan);
     updatePlanPrompt();
     updateCurrentPlan();
   }
 
-  document.querySelectorAll(".plan-button").forEach((button) => button.addEventListener("click", () => {
-    selectPlan(button);
+  document.querySelectorAll(".plan-button").forEach((button) => button.addEventListener("click", async () => {
     const status = element("plan-status");
-    status.textContent = `${button.dataset.plan}を選択しました（デモ表示のため決済は発生しません）。`;
-    status.dataset.error = "false";
+    status.textContent = "プランを保存しています…";
+    try {
+      await selectPlan(button);
+      status.textContent = `${button.dataset.plan}を選択しました（テスト表示のため決済は発生しません）。`;
+      status.dataset.error = "false";
+    } catch (error) {
+      status.textContent = error.message || "プランを保存できませんでした。";
+      status.dataset.error = "true";
+    }
   }));
   const planModal = element("plan-modal");
   const closePlanModal = () => { if (planModal) planModal.hidden = true; };
   document.querySelector(".plan-prompt-bubble")?.addEventListener("click", (event) => { event.preventDefault(); if (planModal) planModal.hidden = false; });
   planModal?.querySelectorAll("[data-close-plan-modal]").forEach((item) => item.addEventListener("click", closePlanModal));
-  planModal?.querySelectorAll("[data-plan]").forEach((button) => button.addEventListener("click", () => { selectPlan(button); element("plan-modal-status").textContent = `${button.dataset.plan}を選択しました（デモ表示のため決済は発生しません）。`; }));
+  planModal?.querySelectorAll("[data-plan]").forEach((button) => button.addEventListener("click", async () => {
+    const planStatus = element("plan-modal-status");
+    planStatus.textContent = "プランを保存しています…";
+    try { await selectPlan(button); planStatus.textContent = `${button.dataset.plan}を選択しました（テスト表示のため決済は発生しません）。`; }
+    catch (error) { planStatus.textContent = error.message || "プランを保存できませんでした。"; }
+  }));
   updatePlanPrompt();
   updateCurrentPlan();
   if (new URLSearchParams(location.search).get("open") === "plans" && planModal) planModal.hidden = false;

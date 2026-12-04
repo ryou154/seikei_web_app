@@ -31,6 +31,7 @@ function setup() {
       body: node("body")
     },
     console,
+    Audio: class { pause() {} play() { return Promise.resolve(); } },
     setTimeout: () => 1,
     clearTimeout() {},
     setInterval: () => 1,

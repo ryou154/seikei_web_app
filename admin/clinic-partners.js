@@ -7,6 +7,7 @@ async function load() {
   try {
     const result = await api("/api/admin/clinic-partners");
     if (token !== version) return;
+    $("auth-status").textContent = "管理者としてログインしています。";
     $("approval-count").textContent = "承認待ち：" + result.applications.length + "件";
     $("approval-list").replaceChildren(
       ...(result.applications.length

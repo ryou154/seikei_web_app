@@ -65,8 +65,7 @@
   }
 
   async function request(path, options = {}) {
-    const selectedPlan = localStorage.getItem("seikei-selected-plan");
-    const planType = selectedPlan === "月額プラン" ? "monthly" : selectedPlan === "年額プラン" ? "annual" : "free";
+    const planType = window.PlanPolicy?.currentPlanType?.() || "free";
     const response = await window.AppAuth.fetch(path, {
       ...options,
       cache: "no-store",

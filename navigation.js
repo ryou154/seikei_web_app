@@ -1,4 +1,5 @@
 (() => {
+  // Keep the consultation entry in the shared navigation on every user-facing page.
   function redirectLegacyClinicPage() {
     if (location.pathname === "/app.html" && location.hash === "#clinic-title") {
       location.replace("/clinics.html" + location.search);
@@ -33,7 +34,8 @@
     { href: "/home.html", label: "ホーム" },
     { href: "/app.html#input-title", label: "シミュレーション" },
     { href: "/history.html", label: "履歴" },
-    { href: "/clinics.html", label: "クリニック" }
+    { href: "/clinics.html", label: "クリニック" },
+    { href: "/chat.html", label: "チャット相談" }
   ];
 
   const navigationLinks = [];
@@ -48,6 +50,7 @@
   }
 
   nav.append(list);
+  document.querySelector(".home-chat-fallback")?.remove();
   const account = document.createElement("div");
   account.className = "common-navigation__account";
   const accountTrigger = document.createElement("button");
@@ -170,7 +173,8 @@
   const isAdminPage = location.pathname.includes("/admin") || location.pathname.endsWith("/admin-clinics.html");
   let hasPaidPlan = false;
   try {
-    hasPaidPlan = ["スタンダード", "プレミアム"].includes(localStorage.getItem("seikei-selected-plan"));
+    hasPaidPlan = window.PlanPolicy?.isPaidPlan?.(window.PlanPolicy.currentPlanType())
+      || ["スタンダード", "プレミアム", "月額プラン", "年額プラン"].includes(localStorage.getItem("seikei-selected-plan"));
   } catch {}
   const isHomePage = location.pathname.endsWith("/home.html");
   if (!isHelpPage && !isAdminPage && !isHomePage) {

@@ -4,7 +4,8 @@
   <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>管理画面 | MEYLON</title>
   <link rel="stylesheet" href="../style.css"><link rel="stylesheet" href="../navigation.css"><link rel="stylesheet" href="admin.css">
-  <script src="../navigation.js" defer></script><script src="sidebar.js" defer></script>
+  <script src="../navigation.js" defer></script>
+  <script src="sidebar.js" defer></script>
 </head>
 <body class="admin-dashboard-page">
   <button id="admin-sidebar-toggle" class="admin-sidebar-toggle" type="button" aria-label="管理メニューを開く" aria-expanded="false"><span></span><span></span><span></span></button>
@@ -12,24 +13,30 @@
     <div class="admin-sidebar-brand"><span class="admin-card-kicker">MEYLON</span><strong>管理画面</strong></div>
     <nav>
       <a class="admin-sidebar-link is-active" href="#admin-home">ダッシュボード</a>
+      <a class="admin-sidebar-link" href="plans.html">プラン管理</a>
+      <a class="admin-sidebar-link" href="sales.html">売上管理</a>
       <a class="admin-sidebar-link" href="clinics.html">クリニック管理</a>
       <a class="admin-sidebar-link" href="clinic-partners.html">申請管理</a>
       <a class="admin-sidebar-link" href="users.html">アカウント管理</a>
       <a class="admin-sidebar-link" href="api-usage.html">API使用料</a>
+      <a class="admin-sidebar-link" href="blocked-words.html">禁止ワード</a>
       <a class="admin-sidebar-link" href="inquiries.html">問い合わせ</a>
     </nav>
     <button id="admin-logout" class="sub-button" type="button">ログアウト</button>
   </aside>
   <div id="admin-sidebar-overlay" class="admin-sidebar-overlay" hidden></div>
-  <header id="admin-home" class="app-header admin-dashboard-header"><p class="eyebrow">ADMIN CONSOLE</p><h1>管理画面</h1><p class="lead">クリニック・アカウント・API使用料・問い合わせを管理する画面です。</p></header>
+  <header id="admin-home" class="app-header admin-dashboard-header"><p class="eyebrow">ADMIN CONSOLE</p><h1>管理画面</h1><p class="lead">管理者権限を持つアカウント専用の設定画面です。</p></header>
   <main id="admin-content" class="admin-dashboard" hidden>
     <p id="admin-status" class="admin-dashboard-status" role="status" aria-live="polite"></p>
     <section class="admin-card-grid" aria-label="管理メニュー">
       <a class="admin-card" href="clinic-partners.html"><span class="admin-card-kicker">APPLICATIONS</span><strong>申請管理</strong><span>クリニックから届いた利用申請を確認し、承認・却下します。</span></a>
       <a class="admin-card" href="clinics.html"><span class="admin-card-kicker">CLINICS</span><strong>クリニック管理</strong><span>公開情報、施術、料金、公式情報を確認・編集します。</span></a>
-      <a class="admin-card" href="users.html"><span class="admin-card-kicker">ACCOUNTS</span><strong>アカウント管理</strong><span>登録ユーザーの基本情報と利用状態を確認します。</span></a>
       <a class="admin-card admin-card-muted" href="api-usage.html"><span class="admin-card-kicker">API USAGE</span><strong>API使用料</strong><span>Gemini・Google Placesの利用状況を確認します。</span></a>
+      <a class="admin-card admin-card-muted" href="blocked-words.html"><span class="admin-card-kicker">SAFETY</span><strong>禁止ワード</strong><span>シミュレーション入力で使用できない語句を設定します。</span></a>
+      <a class="admin-card" href="plans.html"><span class="admin-card-kicker">PLANS</span><strong>プラン管理</strong><span>無料・有料・トライアル・追加購入の条件を変更します。</span></a>
+      <a class="admin-card" href="sales.html"><span class="admin-card-kicker">SALES</span><strong>売上管理</strong><span>契約数、売上、追加購入の集計を確認します。</span></a>
     </section>
+    <button id="admin-logout" class="sub-button" type="button">ログアウト</button>
   </main>
   <script type="module" src="../auth-core.js"></script><script type="module" src="admin.js"></script>
 </body>

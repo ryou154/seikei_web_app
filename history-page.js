@@ -22,10 +22,11 @@
   }
 
   async function api(path, options = {}) {
+    const planType = window.PlanPolicy?.currentPlanType?.() || "free";
     const response = await window.AppAuth.fetch(path, {
       ...options,
       cache: "no-store",
-      headers: options.body ? { "Content-Type": "application/json" } : options.headers
+      headers: { ...(options.body ? { "Content-Type": "application/json" } : {}), ...options.headers, "X-Meylon-Plan": planType }
     });
     const data = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(data.error || "履歴を処理できませんでした。時間をおいて再度お試しください。");
@@ -299,7 +300,9 @@
       controls.list.replaceChildren(node("p", "history-empty", "保存された履歴はありません。シミュレーション結果を保存すると、ここに表示されます。"));
       return;
     }
-    controls.list.replaceChildren(...entries.slice(0, 10).map(buildCard));
+    const planType = window.PlanPolicy?.currentPlanType?.() || "free";
+    const limit = window.PlanPolicy?.getPlanPolicy?.(planType)?.historyLimit ?? 10;
+    controls.list.replaceChildren(...entries.slice(0, limit).map(buildCard));
   }
 
   async function loadHistory() {
@@ -316,7 +319,7 @@
     setStatus("本人専用の履歴を読み込んでいます…");
     try {
       const data = await api("/api/account/history");
-      entries = Array.isArray(data.entries) ? data.entries.slice(0, 10) : [];
+      entries = Array.isArray(data.entries) ? data.entries : [];
       render();
       setStatus(`${entries.length}件の履歴を表示しています。`);
     } catch (error) {
@@ -344,7 +347,7 @@
     button.disabled = true;
     try {
       const data = await api(`/api/account/history/${encodeURIComponent(entry.id)}`, { method: "DELETE" });
-      entries = Array.isArray(data.entries) ? data.entries.slice(0, 10) : [];
+      entries = Array.isArray(data.entries) ? data.entries : [];
       render();
       setStatus("履歴を1件削除しました。");
     } catch (error) {

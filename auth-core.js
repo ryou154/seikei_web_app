@@ -141,6 +141,13 @@ async function checkSession(user, forceRefresh = false) {
       return false;
     }
     authorizedUid = session.uid;
+    try {
+      if (!window.PlanPolicy) await import("./plan-policy.js");
+      await window.PlanPolicy?.initialize?.();
+    } catch (error) {
+      console.error("Failed to load the account plan", error);
+      window.PlanPolicy?.reset?.();
+    }
     if (main) main.hidden = false;
     if (status && isLoginPage) status.textContent = "ログインしました。";
     completeReady(true);
