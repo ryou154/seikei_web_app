@@ -8,6 +8,7 @@ const imageInput = document.getElementById("chat-image");
 const status = document.getElementById("chat-status");
 const summary = document.getElementById("chat-summary");
 const conversation = [];
+const chatSimulationRequestKey = "meylon-chat-simulation-request";
 // momokaブランチの動作確認用。本番(main)には持ち込まない。
 const unlimitedChatTesting = true;
 document.querySelector('[data-prompt^="鼻"]')?.replaceChildren("鼻の整形");
@@ -59,7 +60,17 @@ async function sendChat(event) {
 }
 addMessage("assistant", "何を相談しましょうか？", true);
 document.querySelectorAll("[data-prompt]").forEach((button) => button.addEventListener("click", () => { input.value = button.dataset.prompt; input.focus(); }));
-document.getElementById("chat-simulate")?.addEventListener("click", () => { location.href = "/app.html#input-title"; });
+document.getElementById("chat-simulate")?.addEventListener("click", () => {
+  const assistantMessages = conversation.filter((message) => message.role === "assistant").map((message) => message.text.trim()).filter(Boolean);
+  const userMessages = conversation.filter((message) => message.role === "user").map((message) => message.text.trim()).filter(Boolean);
+  const text = assistantMessages.at(-1) || userMessages.at(-1) || "";
+  if (text) {
+    try {
+      localStorage.setItem(chatSimulationRequestKey, JSON.stringify({ text, createdAt: Date.now() }));
+    } catch {}
+  }
+  location.href = "/app.html#input-title";
+});
 document.getElementById("chat-summary-close")?.addEventListener("click", () => { summary.hidden = true; });
 document.getElementById("chat-form").addEventListener("submit", sendChat);
 input.addEventListener("keydown", (event) => {

@@ -35,6 +35,18 @@ const cameraScanStatus = document.getElementById("camera-scan-status");
 const cameraScanSteps = document.getElementById("camera-scan-steps");
 const cameraScanProgressBar = document.getElementById("camera-scan-progress-bar");
 const requestTextInput = document.getElementById("request-text");
+const chatSimulationRequestKey = "meylon-chat-simulation-request";
+function applyChatSimulationRequest() {
+  if (!requestTextInput) return;
+  try {
+    const saved = JSON.parse(localStorage.getItem(chatSimulationRequestKey) || "null");
+    if (!saved?.text) return;
+    requestTextInput.value = saved.text;
+    requestTextInput.dispatchEvent(new Event("input", { bubbles: true }));
+    localStorage.removeItem(chatSimulationRequestKey);
+  } catch {}
+}
+applyChatSimulationRequest();
 const genderSelect = document.getElementById("gender-select");
 const genderRadios = [...document.querySelectorAll('input[name="gender-choice"]')];
 genderRadios.forEach((radio) => {
