@@ -47,18 +47,33 @@ function escapeHtml(value) { return value.replace(/[&<>"']/g, (character) => ({ 
 function formatChatText(text) { return escapeHtml(text).replace(/^#{1,6}\s*(.+)$/gm, "<strong class=\"chat-heading-line\">$1</strong>").replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>").replace(/__(.+?)__/g, "<strong>$1</strong>").replace(/^---+$/gm, "").replace(/\n/g, "<br>"); }
 function addMessage(role, text, welcome = false) { const item = document.createElement("p"); item.className = `chat-message chat-message-${role}${welcome ? " chat-message-welcome" : ""}`; item.innerHTML = formatChatText(text); messages.append(item); messages.scrollTop = messages.scrollHeight; return item; }
 function summarizeForSimulation(text) {
-  const clean = String(text || "")
-    .replace(/```[\s\S]*?```/g, "")
-    .replace(/^\s*(?:#{1,6}|[*-])\s*/gm, "")
+  const source = String(text || "").replace(/\\(?=\r?\n)/g, "").replace(/```[\s\S]*?```/g, "");
+  if (!source.trim()) return "";
+  const lines = source.split(/\r?\n/).map((line) => line
+    .replace(/^\s*(?:#{1,6}|[-*])\s*/, "")
     .replace(/\*\*(.*?)\*\*/g, "$1")
     .replace(/__(.*?)__/g, "$1")
     .replace(/\s+/g, " ")
-    .trim();
-  if (!clean) return "";
-  const sentences = clean.split(/(?<=[。！？])\s*/).filter(Boolean);
-  const preferred = sentences.filter((sentence) => /希望|候補|施術|仕上がり|印象|自然|二重|目元|鼻|輪郭|フェイスライン|相談/.test(sentence));
-  const summaryText = (preferred.length ? preferred : sentences).slice(0, 3).join(" ");
-  return summaryText.slice(0, 360).trim();
+    .trim()).filter(Boolean);
+  const wanted = [];
+  let section = "";
+  for (const line of lines) {
+    if (/希望の整理|希望内容|施術候補|一般的な施術/.test(line)) {
+      section = /施術候補|一般的な施術/.test(line) ? "candidate" : "wish";
+      continue;
+    }
+    if (/注意点|リスク|医師に聞く|カウンセリング|ダウンタイム|持続性/.test(line)) {
+      section = "skip";
+      continue;
+    }
+    if (section === "wish" || section === "candidate") {
+      const concise = line.replace(/^[0-9]+[.)]\s*/, "");
+      if (concise.length > 8) wanted.push(section === "candidate" ? `施術候補：${concise}` : concise);
+    }
+    if (wanted.length >= 6) break;
+  }
+  const fallback = lines.filter((line) => /希望|施術|仕上がり|自然|二重|目元|鼻|輪郭|フェイスライン/.test(line)).slice(0, 3);
+  return (wanted.length ? wanted : fallback).join(" ").slice(0, 360).trim();
 }
 function readImage() { const file = imageInput.files?.[0]; return file ? new Promise((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(reader.result); reader.onerror = reject; reader.readAsDataURL(file); }) : Promise.resolve(null); }
 async function sendChat(event) {
