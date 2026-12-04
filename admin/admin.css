@@ -84,6 +84,8 @@ body.sidebar-open .admin-sidebar-overlay { display: block; position: fixed; z-in
 .admin-actions { margin-top: 20px; }
 .plan-active-count { margin: 0; color: #285266; font-size: 14px; font-weight: 700; }
 .sales-metric { position: relative; }
+.main-sales-year-picker { display: flex; align-items: center; gap: 10px; margin: 18px 0 14px; color: #285266; font-weight: 700; }
+.main-sales-year-picker select { min-width: 150px; padding: 9px 12px; border: 1px solid #cfe3ea; border-radius: 7px; color: #285266; background: #fff; font: inherit; }
 .detail-button { justify-self: end; margin-top: 8px; padding: 6px 12px; border: 1px solid #9bc7d5; border-radius: 7px; color: #285266; background: #f5fbfd; font-weight: 700; cursor: pointer; }
 .detail-button:hover { background: #e5f4f8; }
 .sales-dialog { width: min(680px, calc(100% - 32px)); border: 1px solid #cfe3ea; border-radius: 14px; padding: 24px; color: #173c4e; box-shadow: 0 20px 60px rgba(23,60,78,.24); }
