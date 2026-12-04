@@ -37,10 +37,19 @@ test('image, conditions, back and simulation execution remain connected',async()
  assert.equal(vm.runInContext('selectedImageData',app.context),'test-image');
  assert.equal(app.node('request-text').value,'自然な目元');
  app.node('to-conditions-button').listeners.click();
+ let planReady=false;
+ app.context.window.PlanPolicy={
+  initialize:async()=>{planReady=true;},
+  currentPlanType:()=>planReady?'annual':'free',
+  getPlanPolicy:()=>({simulationLimit:365,directions:['front','left45','right45','left90','right90','up','down']}),
+  getUsage:()=>({simulations:0}),
+  canConsumeSimulation:()=>true,
+  consumeSimulation:()=>true
+ };
  app.context.renderCalls=[];
- vm.runInContext('createSimulationResult=text=>({text});renderResult=async result=>{renderCalls.push(result.text);};',app.context);
+ vm.runInContext('createSimulationResult=(text,planType)=>({text,planType});renderResult=async result=>{renderCalls.push(result);};',app.context);
  await app.node('simulate-button').listeners.click();
- assert.equal(app.context.renderCalls[0],'自然な目元');
+ assert.deepEqual({...app.context.renderCalls[0]},{text:'自然な目元',planType:'annual'});
  assert.equal(app.node('indicator-result').classList.contains('is-active'),true);
  assert.equal(app.node('simulate-button').disabled,false);
 });

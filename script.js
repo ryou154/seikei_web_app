@@ -1120,6 +1120,9 @@ stopCameraButton.addEventListener("click", () => stopCamera());
 
 simulateButton.addEventListener("click", async () => {
   if (simulateButton.disabled) return;
+  // The account plan is loaded asynchronously after authentication. Wait for
+  // it before snapshotting entitlements into this simulation result.
+  await window.PlanPolicy?.initialize?.();
   const planType = window.PlanPolicy?.currentPlanType?.() || "free";
   const plan = window.PlanPolicy?.getPlanPolicy?.(planType);
   const usage = window.PlanPolicy?.getUsage?.(planType);
