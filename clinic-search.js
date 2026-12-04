@@ -238,7 +238,7 @@
   }
   function field(parent,label,item,fallback={}) {
     const text=knownText(item);if(!text)return;
-    const group=node('div',undefined,'detail-field'+(label.endsWith('施術条件')?' clinic-procedure-conditions':''));group.append(node('h4',label),node('p',text));metadata(group,item,fallback);parent.append(group);
+    const group=node('div',undefined,'detail-field'+(label.endsWith('施術条件')?' clinic-procedure-conditions':''));group.append(node('h4',label),node('p',text));metadata(group,item,fallback);parent.append(group);return group;
   }
   function knownText(item) {
     const value=valueOf(item);
@@ -341,7 +341,8 @@
         for(const p of group.pricing){
           const price=valueOf(p);
           const amount=typeof price==='string'?price:knownText(p.text)||(Number.isFinite(p.amount)?p.amount.toLocaleString('ja-JP')+'円':p.minAmount!=null&&p.maxAmount!=null?display(p.minAmount)+'〜'+display(p.maxAmount)+'円':p.minAmount!=null?display(p.minAmount)+'円から':null);
-          field(content,(['group','reference','unconfirmed'].includes(p.scope)?'参考料金（適用要確認）：':'')+(p.treatment||'掲載料金'),amount,evidence(p,fallback));
+          const priceField=field(content,(['group','reference','unconfirmed'].includes(p.scope)?'参考料金（適用要確認）：':'')+(p.treatment||'掲載料金'),amount,evidence(p,fallback));
+          if(priceField&&p.treatment&&!c.isDemo){const booking=node('a',undefined,'clinic-procedure-booking'),body=node('div',undefined,'clinic-procedure-booking-body'),arrow=node('span','›','clinic-row-chevron');body.append(...Array.from(priceField.children));arrow.setAttribute('aria-hidden','true');booking.href='/clinic-reservation.html?'+new URLSearchParams({clinic:c.id,treatment:p.treatment});booking.title='この施術の予約日時を選ぶ';booking.append(body,arrow);priceField.className+=' clinic-procedure-card';priceField.replaceChildren(booking);}
           const treatment=group.treatments.find(t=>p.treatment&&normalize(t.name)===normalize(p.treatment));
           procedureConditions(content,p,treatment,fallback,knownText(amount)||!p.treatment?'施術条件':p.treatment+'の施術条件');
         }

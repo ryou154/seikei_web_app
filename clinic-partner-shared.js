@@ -1,4 +1,15 @@
 export const $ = (id) => document.getElementById(id);
+export function reservationContact(user, saved = {}, readPhone = () => "") {
+  let phone = "";
+  if (user?.uid) {
+    try { phone = readPhone(`meylon-profile-phone:${user.uid}`) || ""; } catch { /* Storage may be unavailable. */ }
+  }
+  return {
+    name: user?.displayName?.trim() || saved.name || "",
+    phone: phone.trim() || user?.phoneNumber || saved.phone || "",
+    email: user?.email || "",
+  };
+}
 export const el = (tag, text, cls) => {
   const n = document.createElement(tag);
   if (text != null) n.textContent = text;

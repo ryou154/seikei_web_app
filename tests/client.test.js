@@ -48,7 +48,7 @@ async function setup(page = "/app.html", configOk = true) {
   const events = [];
   const windowListeners = {};
   const context = vm.createContext({
-    document, Headers, Event, AbortController, setTimeout, clearTimeout,
+    document, Headers, Event, AbortController, setTimeout, clearTimeout, URLSearchParams,
     location: { pathname: page, replace(url) { state.redirects.push(url); }, reload() { state.reloads++; } },
     window: {
       dispatchEvent(event) { events.push(event.type); for (const listener of windowListeners[event.type] || []) listener(event); },

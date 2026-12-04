@@ -24,10 +24,12 @@
           </div>
         </div>
         <p id="reservation-status" role="status" class="booking-sync"></p>
-        <div class="booking-user-grid">
-          <div>
+        <div class="booking-user-grid reservation-layout">
+          <div class="reservation-forms">
             <form id="reservation-profile-form" class="card">
               <h2>利用者情報・施術歴</h2>
+              <p class="muted">ログイン中の登録情報を入力しています。未登録の項目を補い、来院時のお名前・連絡先をご確認ください。ここでの変更は予約用の情報として保存されます。</p>
+              <p>メールアドレス：<span id="reservation-account-email"></span></p>
               <label
                 >氏名<input
                   name="name"
@@ -58,19 +60,16 @@
             </form>
             <form id="reservation-book-form" class="card user-history-card">
               <h2>予約内容</h2>
+              <p id="reservation-requested-treatment" class="booking-summary"></p>
               <label
-                >メニュー<select
-                  name="service"
-                  id="reservation-service"
-                  required
-                ></select></label
-              ><label
                 >希望日<input type="date" id="reservation-date" required
               /></label>
-              <fieldset class="slot-fieldset">
-                <legend>空き時間を選択</legend>
-                <div id="reservation-slots" class="slot-options"></div>
-              </fieldset>
+              <label>希望時間
+                <select id="reservation-slots" required disabled>
+                  <option value="">時間を選択してください</option>
+                </select>
+              </label>
+              <p id="reservation-time-notice" class="muted" role="status"></p>
               <label class="consent-label"
                 ><input type="checkbox" id="reservation-share" /><span
                   >本人申告の他院施術歴を、この予約先クリニックに共有する<small

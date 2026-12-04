@@ -3,26 +3,48 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>クリニック担当者の承認 | MEYLON</title>
-    <link rel="stylesheet" href="/clinic-portal-demo.css" />
-    <link rel="stylesheet" href="/clinic-booking-demo.css" />
+    <title>申請管理 | MEYLON</title>
+    <link rel="stylesheet" href="/style.css" />
+    <link rel="stylesheet" href="/admin/admin.css" />
+    <script src="/admin/sidebar.js" defer></script>
     <script type="module" src="/admin/clinic-partners.js"></script>
   </head>
-  <body>
-    <header class="booking-user-header">
-      <a class="brand" href="/admin/">MEYLON<span>ADMIN</span></a
-      ><a href="/admin/">管理画面へ戻る</a>
+  <body class="admin-applications-page">
+    <button id="admin-sidebar-toggle" class="admin-sidebar-toggle" type="button" aria-label="管理メニューを開く" aria-expanded="false"><span></span><span></span><span></span></button>
+    <aside id="admin-sidebar" class="admin-sidebar" aria-label="管理メニュー">
+      <div class="admin-sidebar-brand"><span class="admin-card-kicker">MEYLON</span><strong>管理画面</strong></div>
+      <nav>
+        <a class="admin-sidebar-link" href="/admin/">ダッシュボード</a>
+        <a class="admin-sidebar-link" href="/admin/clinics.html">クリニック管理</a>
+        <a class="admin-sidebar-link is-active" href="/admin/clinic-partners.html" aria-current="page">申請管理</a>
+        <a class="admin-sidebar-link" href="/admin/users.html">アカウント管理</a>
+        <a class="admin-sidebar-link" href="/admin/api-usage.html">API使用料</a>
+        <a class="admin-sidebar-link" href="/admin/inquiries.html">問い合わせ</a>
+      </nav>
+    </aside>
+    <div id="admin-sidebar-overlay" class="admin-sidebar-overlay" hidden></div>
+    <header class="app-header admin-applications-header">
+      <a href="/admin/">管理画面へ戻る</a>
+      <p class="eyebrow">APPLICATION ADMINISTRATION</p>
+      <h1>申請管理</h1>
+      <p class="lead">クリニックから届いた利用申請を確認し、承認・却下します。</p>
     </header>
-    <main class="booking-user-main">
-      <h1>クリニック担当者の承認</h1>
+    <main class="admin-applications-content">
       <p id="auth-status" role="status">管理者権限を確認しています…</p>
       <div id="app-content" hidden>
+        <section class="admin-applications-panel">
+        <p class="eyebrow">PENDING APPLICATIONS</p>
+        <h2>承認待ちのクリニック</h2>
+        <p>所属・申請内容を確認し、対象の登録院に紐付けて承認してください。</p>
         <p id="approval-status" role="status"></p>
+        <p id="approval-count" role="status"></p>
         <button id="reload-applications" class="button secondary" type="button">
           申請を更新
         </button>
         <div id="approval-list"></div>
-        <section class="card">
+        </section>
+        <section class="admin-applications-panel">
+          <p class="eyebrow">ACCESS MANAGEMENT</p>
           <h2>担当者の権限解除</h2>
           <form id="revoke-partner-form">
             <label>担当者UID<input name="uid" required maxlength="128" /></label

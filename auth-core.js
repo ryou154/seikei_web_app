@@ -31,7 +31,23 @@ function dispatch(name) {
 function redirectToLogin() {
   if (isLoginPage || redirectingToLogin) return;
   redirectingToLogin = true;
-  location.replace(clinicAuthMode ? "/clinic-partner-login.html" : "/login.html");
+  const reservation = location.pathname === "/clinic-reservation.html"
+    ? reservationDestination(location.pathname + (location.search || "")) : "";
+  location.replace(clinicAuthMode ? "/clinic-partner-login.html" :
+    "/login.html" + (reservation ? "?next=" + encodeURIComponent(reservation) : ""));
+}
+
+function reservationDestination(value) {
+  // Only the local reservation page is a valid return destination.
+  if (!/^\/clinic-reservation\.html\?clinic=[a-zA-Z0-9_-]{1,128}(?:&treatment=[^&#]*)?$/.test(value || "")) return "";
+  const params = new URLSearchParams(value.split("?")[1]);
+  if ((params.get("treatment") || "").length > 300) return "";
+  return value;
+}
+
+function userLoginDestination() {
+  const next = new URLSearchParams(location.search || "").get("next");
+  return reservationDestination(next) || "/home.html";
 }
 
 function updateLoginElements(user) {
@@ -131,7 +147,7 @@ async function checkSession(user, forceRefresh = false) {
     dispatch("auth-state-changed");
     dispatch("app-authorized");
     if (isClinicLoginPage && !isClinicEmailLink) location.replace("/clinic-partner.html");
-    else if (isLoginPage && !clinicAuthMode) location.replace("/home.html");
+    else if (isLoginPage && !clinicAuthMode) location.replace(userLoginDestination());
     return true;
   } catch (error) {
     if (currentGeneration !== generation || auth.currentUser?.uid !== user.uid) return false;

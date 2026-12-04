@@ -7,9 +7,29 @@ import {
   statuses,
   today,
   shift,
+  reservationContact,
 } from "./clinic-partner-shared.js";
 const cid = new URLSearchParams(location.search).get("clinic") || "";
+const requestedTreatment = (new URLSearchParams(location.search).get("treatment") || "").slice(0, 300);
+$("reservation-requested-treatment").textContent = requestedTreatment
+  ? "選択した施術：" + requestedTreatment : "";
 let mine = [];
+let selectedService = null;
+let bookable = false;
+function showPreferredTimes(notice) {
+  bookable = false;
+  const placeholder = el("option", "時間を選択してください");
+  placeholder.value = "";
+  const options = Array.from({length:48}, (_, i) => {
+    const value = String(Math.floor(i / 2)).padStart(2, "0") + (i % 2 ? ":30" : ":00");
+    const option = el("option", value); option.value = value; return option;
+  });
+  $("reservation-slots").replaceChildren(placeholder, ...options);
+  $("reservation-slots").disabled = false;
+  $("reservation-slots").value = time;
+  $("reservation-time-notice").textContent = notice + " 希望時間のみ選択できます。受付可能な日時の確認が必要なため、まだ申し込みはできません。";
+  $("reservation-submit").disabled = true;
+}
 let owner = null,
   generation = 0,
   mineVersion = 0,
@@ -26,8 +46,11 @@ function lock() {
   history = [];
   mine = [];
   time = "";
+  selectedService = null;
+  bookable = false;
   clearInterval(timer);
   $("reservation-profile-form").reset();
+  $("reservation-account-email").textContent = "";
   $("reservation-history-editor").replaceChildren();
   $("reservation-mine").replaceChildren();
   $("reservation-slots").replaceChildren();
@@ -83,8 +106,11 @@ async function start() {
     ]);
     if (!active(uid) || version !== generation) return;
     const f = $("reservation-profile-form");
-    f.elements.name.value = profile.profile.name;
-    f.elements.phone.value = profile.profile.phone;
+    const contact = reservationContact(window.AppAuth.currentUser, profile.profile,
+      key => localStorage.getItem(key));
+    f.elements.name.value = contact.name;
+    f.elements.phone.value = contact.phone;
+    $("reservation-account-email").textContent = contact.email;
     history = profile.profile.history;
     renderHistory();
     if (cid) await availability(true);
@@ -104,7 +130,7 @@ async function availability(first = false) {
   if (!cid || !owner) return;
   const uid = owner,
     version = ++availabilityVersion,
-    service = $("reservation-service").value,
+    service = selectedService?.id || "",
     date = $("reservation-date").value;
   try {
     const result = await api(
@@ -115,52 +141,43 @@ async function availability(first = false) {
     $("reservation-clinic-name").textContent = result.clinic.name;
     $("reservation-clinic-address").textContent = result.clinic.address;
     if (first) {
-      $("reservation-service").replaceChildren(
-        ...result.services.map((s) => {
-          const option = el("option", s.name + `（${s.duration}分）`);
-          option.value = s.id;
-          return option;
-        }),
-      );
+      const normalize = text => text.normalize("NFKC").replace(/\s/g, "");
+      selectedService = requestedTreatment
+        ? result.services.find(s => normalize(s.name) === normalize(requestedTreatment))
+        : result.services.length === 1 ? result.services[0] : null;
+      if (!selectedService) {
+        message(requestedTreatment ? "この施術は現在オンライン予約の対象外です。クリニックへお問い合わせください。" : "クリニック検索から、予約する施術を選択してください。");
+        showPreferredTimes("この施術の予約受付設定がありません。");
+        return;
+      }
       return availability(false);
     }
+    if (!selectedService) {
+      showPreferredTimes("この施術の予約受付設定がありません。");
+      return;
+    }
     if (time && !result.slots.includes(time)) time = "";
+    bookable = Boolean(selectedService && result.slots.length);
+    $("reservation-time-notice").textContent = result.slots.length ? "" : "この日に受付可能な時間はありません。別の日を選択してください。";
+    const placeholder = el("option", result.slots.length ? "時間を選択してください" : "選択できる時間がありません");
+    placeholder.value = "";
     $("reservation-slots").replaceChildren(
-      ...(result.slots.length
-        ? result.slots.map((t) => {
-            const b = button(
-              t,
-              () => {
-                time = t;
-                bookingKey = crypto.randomUUID();
-                void availability(false);
-              },
-              "slot-option",
-            );
-            b.setAttribute("aria-pressed", String(t === time));
-            return b;
-          })
-        : [
-            el(
-              "p",
-              "この日の空き枠はありません。別の日付をお選びください。",
-              "muted",
-            ),
-          ]),
+      placeholder,
+      ...result.slots.map(t => { const option = el("option", t); option.value = t; return option; }),
     );
+    $("reservation-slots").value = time;
+    $("reservation-slots").disabled = !result.slots.length;
     $("reservation-summary").textContent = time
       ? date +
         " " +
         time +
         " ／ " +
-        $("reservation-service").selectedOptions[0]?.textContent
+        selectedService.name + `（${selectedService.duration}分）`
       : "希望日時を選択してください。";
     $("reservation-submit").disabled = !time;
   } catch (error) {
     if (active(uid) && version === availabilityVersion) {
-      time = "";
-      $("reservation-submit").disabled = true;
-      $("reservation-slots").replaceChildren();
+      showPreferredTimes(error.message);
       message(error.message);
     }
   }
@@ -287,7 +304,7 @@ $("reservation-profile-form").addEventListener("submit", async (event) => {
 });
 $("reservation-book-form").addEventListener("submit", async (event) => {
   event.preventDefault();
-  if (!time) return;
+  if (!time || !bookable || !selectedService) return;
   const profileForm = $("reservation-profile-form");
   if (!profileForm.reportValidity()) return;
   const b = $("reservation-submit");
@@ -296,7 +313,7 @@ $("reservation-book-form").addEventListener("submit", async (event) => {
     clinicId: cid,
     date: $("reservation-date").value,
     time,
-    serviceId: $("reservation-service").value,
+    serviceId: selectedService?.id,
     shareHistory: $("reservation-share").checked,
   };
   try {
@@ -322,13 +339,23 @@ $("reservation-book-form").addEventListener("submit", async (event) => {
     message(e.message);
     await availability();
   } finally {
-    b.disabled = !time;
+    b.disabled = !time || !bookable;
   }
 });
 $("reservation-date").min = today();
 $("reservation-date").max = shift(today(), 90);
 $("reservation-date").value = today();
-for (const id of ["reservation-date", "reservation-service"])
+$("reservation-slots").addEventListener("change", () => {
+  time = $("reservation-slots").value;
+  bookingKey = crypto.randomUUID();
+  $("reservation-submit").disabled = true;
+  if (!bookable) {
+    $("reservation-summary").textContent = time ? "希望日時：" + $("reservation-date").value + " " + time + "（未送信）" : "希望日時を選択してください。";
+    return;
+  }
+  void availability();
+});
+for (const id of ["reservation-date"])
   $(id).addEventListener("change", () => {
     time = "";
     bookingKey = crypto.randomUUID();

@@ -7,18 +7,22 @@ async function load() {
   try {
     const result = await api("/api/admin/clinic-partners");
     if (token !== version) return;
+    $("approval-count").textContent = "承認待ち：" + result.applications.length + "件";
     $("approval-list").replaceChildren(
       ...(result.applications.length
         ? result.applications.map((application) => {
             const card = el("section", null, "card user-history-card");
             card.append(
               el("h2", application.clinicName),
+              el("p", "承認待ち", "booking-status"),
               el("p", `${application.name} ／ ${application.email}`),
               el("p", application.phone),
               el("p", (application.postalCode ? "〒"+application.postalCode+" " : "") + (application.address || "住所：未登録")),
               el("p", application.officialUrl),
               el("p", "担当者UID：" + application.uid, "muted"),
             );
+            const appliedAt = new Date(application.appliedAt);
+            if (Number.isFinite(appliedAt.getTime())) card.append(el("p", "申請日時：" + appliedAt.toLocaleString("ja-JP", {timeZone:"Asia/Tokyo"}), "muted"));
             const form = el("form"),
               label = el("label", "登録済みクリニックを検索"),
               input = el("input"),
@@ -31,7 +35,9 @@ async function load() {
                         limit: "20",
                       }),
                   );
-                  select.replaceChildren(el("option", "選択してください"));
+                  const placeholder = el("option", "選択してください");
+                  placeholder.value = "";
+                  select.replaceChildren(placeholder);
                   result.clinics.forEach((c) => {
                     const option = el(
                       "option",
@@ -54,6 +60,10 @@ async function load() {
             input.maxLength = 80;
             label.append(input);
             select.setAttribute("aria-label", "紐付けるクリニック");
+            select.required = true;
+            const placeholder = el("option", "院を検索して選択してください");
+            placeholder.value = "";
+            select.append(placeholder);
             check.type = "checkbox";
             check.required = true;
             confirmation.prepend(check);
@@ -111,6 +121,7 @@ async function load() {
     );
   } catch (e) {
     message(e.message);
+    $("approval-count").textContent = "";
     $("approval-list").replaceChildren();
   }
 }
@@ -133,5 +144,6 @@ window.addEventListener("app-authorized", () => void load());
 window.addEventListener("app-locked", () => {
   version++;
   $("approval-list").replaceChildren();
+  $("approval-count").textContent = "";
 });
 if (window.AppAuth?.uid) void load();
