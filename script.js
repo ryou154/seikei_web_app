@@ -1656,13 +1656,18 @@ async function renderResult(result) {
 }
 
 function getResultDirections(result) {
-  const planType = result.planType || window.PlanPolicy?.currentPlanType?.() || "free";
-  const allowed = window.PlanPolicy?.getPlanPolicy?.(planType)?.directions || ["front"];
+  const planTypes = new Set([
+    result.planType,
+    window.PlanPolicy?.currentPlanType?.()
+  ].filter(Boolean));
+  const allowed = [...new Set([...planTypes].flatMap((planType) =>
+    window.PlanPolicy?.getPlanPolicy?.(planType)?.directions || ["front"]
+  ))];
   const scanned = Object.keys(result.faceAnalysis?.scan?.views || {});
-  // A completed multi-angle scan is itself evidence that this run was started
-  // with directional access, even if plan state changed in another tab.
+  // Keep the scan's directional access for this result even if the plan state
+  // changes in another tab; also allow upgrades to unlock already-scanned views.
   if (allowed.length < 2 && result.faceAnalysis?.scan?.completed && scanned.length > 1) return scanned;
-  return allowed;
+  return allowed.length ? allowed : ["front"];
 }
 
 async function createDirectionalAfterImage(result, frontImage, direction) {

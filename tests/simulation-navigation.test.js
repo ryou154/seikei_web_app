@@ -77,6 +77,15 @@ test('a simulation keeps the plan used when it started for its direction control
  const result={planType:"annual",faceAnalysis:{scan:{completed:false,views:{front:{}}}}};
  assert.equal(vm.runInContext(`getResultDirections(${JSON.stringify(result)}).length`,app.context),7);
 });
+test('upgrading after a result was created unlocks its scanned direction buttons',()=>{
+ const app=setup();
+ app.context.window.PlanPolicy={
+  currentPlanType:()=>"annual",
+  getPlanPolicy:type=>({directions:type==="annual"?["front","left45","right45","left90","right90","up","down"]:["front"]})
+ };
+ const result={planType:"free",faceAnalysis:{scan:{completed:true,views:Object.fromEntries(["front","left45","right45","left90","right90","up","down"].map(key=>[key,{}]))}}};
+ assert.equal(vm.runInContext(`getResultDirections(${JSON.stringify(result)}).length`,app.context),7);
+});
 test('on-demand direction generation sends only the selected scan view and keeps the front After as canonical input',async()=>{
  const app=setup();
  app.context.directionCalls=[];
