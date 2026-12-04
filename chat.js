@@ -83,7 +83,8 @@ function summarizeForSimulation(responseText, userText = "") {
 function readImage() { const file = imageInput.files?.[0]; return file ? new Promise((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(reader.result); reader.onerror = reject; reader.readAsDataURL(file); }) : Promise.resolve(null); }
 function showMessageFromStart(item) {
   window.requestAnimationFrame(() => {
-    messages.scrollTop = Math.max(0, item.offsetTop - 12);
+    item.scrollIntoView({ behavior: "smooth", block: "start" });
+    window.scrollBy(0, -12);
   });
 }
 async function sendChat(event) {
