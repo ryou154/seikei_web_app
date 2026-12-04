@@ -56,3 +56,38 @@ if (detailChart) new MutationObserver(() => {
   labels.innerHTML = rows.map((row) => `<span>${Number(row.month.slice(5))}月</span>`).join("");
   detailChart.append(labels);
 }).observe(detailChart, { childList: true });
+
+// 年度選択を売上管理画面本体にも配置し、カードと詳細グラフを連動させる。
+let selectedSalesYear = String(new Date().getFullYear());
+const originalRenderDetail = renderDetail;
+renderDetail = (type, year = selectedSalesYear) => { selectedSalesYear = String(year); const currentRows = salesData?.monthly; if (salesData?._allMonthly) salesData.monthly = salesData._allMonthly; originalRenderDetail(type, selectedSalesYear); if (salesData?._allMonthly) salesData.monthly = currentRows; };
+function rowsForSelectedYear() { return (salesData?.monthly || []).filter((row) => row.month.startsWith(selectedSalesYear)); }
+function updateYearSummary() {
+  if (!salesData?.demo) return;
+  const rows = rowsForSelectedYear();
+  const contracts = rows.reduce((sum, row) => sum + Number(row.contracts || 0), 0);
+  const revenue = rows.reduce((sum, row) => sum + Number(row.revenue || 0), 0);
+  node("free-count").textContent = contracts;
+  node("monthly-count").textContent = contracts;
+  node("annual-count").textContent = 0;
+  node("paid-count").textContent = contracts;
+  node("monthly-revenue").textContent = yen(revenue);
+  node("annual-revenue").textContent = yen(0);
+  node("sales-status").textContent = `${selectedSalesYear}年の集計を表示しています。`;
+}
+function setupMainYearSelector() {
+  if (!salesData || node("main-sales-year")) return;
+  salesData._allMonthly = [...(salesData.monthly || [])];
+  salesData.monthly = salesData._allMonthly.filter((row) => row.month.startsWith(selectedSalesYear));
+  const wrapper = document.createElement("div");
+  wrapper.className = "main-sales-year-picker";
+  wrapper.innerHTML = `<label for="main-sales-year">表示年度</label><select id="main-sales-year">${Array.from({ length: new Date().getFullYear() - 1999 }, (_, index) => { const year = new Date().getFullYear() - index; return `<option value="${year}">${year}年</option>`; }).join("")}</select>`;
+  node("sales-status")?.after(wrapper);
+  const select = node("main-sales-year");
+  select.value = selectedSalesYear;
+  select.addEventListener("change", () => { selectedSalesYear = select.value; salesData.monthly = salesData._allMonthly.filter((row) => row.month.startsWith(selectedSalesYear)); updateYearSummary(); node("revenue-overview")?.remove(); renderRevenueOverview(); });
+  updateYearSummary();
+  node("revenue-overview")?.remove();
+  renderRevenueOverview();
+}
+const yearSetupTimer = setInterval(() => { if (salesData) { setupMainYearSelector(); clearInterval(yearSetupTimer); } }, 100);
