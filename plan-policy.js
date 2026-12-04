@@ -9,7 +9,74 @@ function getPlanPolicy(planType = "free") { return PLAN_POLICIES[planType] || PL
 function isPaidPlan(planType = currentPlanType()) { return getPlanPolicy(planType).directions.length > 1; }
 function canUseChat(planType, used = 0) { const limit = getPlanPolicy(planType).chatLimit; return limit === Infinity || used < limit; }
 function canGenerateDirection(planType, direction) { return getPlanPolicy(planType).directions.includes(direction); }
-function currentPlanType() { const selected = localStorage.getItem("seikei-selected-plan"); const monthly = selected === "月額プラン" || selected === "スタンダード"; const annual = selected === "年額プラン" || selected === "プレミアム"; const trialStarted = Number(localStorage.getItem("meylon-trial-started-at")); const endsAt = Number(localStorage.getItem("meylon-plan-ends-at")); if (localStorage.getItem("meylon-plan-cancelled") === "true" && endsAt > 0 && Date.now() >= endsAt) { localStorage.removeItem("seikei-selected-plan"); localStorage.removeItem("meylon-plan-cancelled"); return "free"; } if ((monthly || annual) && Number.isFinite(trialStarted) && trialStarted > 0 && Date.now() < trialStarted + 30 * 24 * 60 * 60 * 1000) return "trial"; return monthly ? "monthly" : annual ? "annual" : "free"; }
+let subscription = null;
+let initializedUid = null;
+const labels = { free: "無料プラン", monthly: "月額プラン", annual: "年額プラン" };
+function effectiveType(plan) {
+  if (!plan || plan.planType === "free") return "free";
+  if (plan.cancelled && plan.endsAt && Date.now() >= plan.endsAt) return "free";
+  if (plan.trialStartedAt && Date.now() < plan.trialStartedAt + 30 * 24 * 60 * 60 * 1000) return "trial";
+  return plan.planType;
+}
+function legacyPlan() {
+  const selected = localStorage.getItem("seikei-selected-plan");
+  const planType = ["年額プラン", "プレミアム"].includes(selected) ? "annual" : ["月額プラン", "スタンダード"].includes(selected) ? "monthly" : "free";
+  return { planType, startedAt: Number(localStorage.getItem("meylon-plan-started-at")) || null, endsAt: Number(localStorage.getItem("meylon-plan-ends-at")) || null, trialStartedAt: Number(localStorage.getItem("meylon-trial-started-at")) || null, cancelled: localStorage.getItem("meylon-plan-cancelled") === "true" };
+}
+function applySubscription(plan) {
+  subscription = plan || { planType: "free", cancelled: false };
+  if (subscription.planType === "free") localStorage.removeItem("seikei-selected-plan");
+  else localStorage.setItem("seikei-selected-plan", labels[subscription.planType]);
+  for (const [key, value] of [["meylon-plan-started-at", subscription.startedAt], ["meylon-plan-ends-at", subscription.endsAt], ["meylon-trial-started-at", subscription.trialStartedAt]]) {
+    if (value) localStorage.setItem(key, String(value)); else localStorage.removeItem(key);
+  }
+  localStorage.setItem("meylon-plan-cancelled", String(Boolean(subscription.cancelled)));
+}
+async function initialize() {
+  const uid = window.AppAuth?.uid;
+  if (!uid) { initializedUid = null; subscription = null; return currentPlanType(); }
+  if (initializedUid === uid && subscription) return currentPlanType();
+  const response = await window.AppAuth.fetch("/api/account/plan", { cache: "no-store" });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.error || "アカウントのプランを読み込めませんでした。");
+  if (data.plan) applySubscription(data.plan);
+  else {
+    const migrated = legacyPlan();
+    const saved = migrated.planType === "free" ? { planType: "free" } : await savePlanRecord(migrated.planType);
+    applySubscription(saved);
+  }
+  initializedUid = uid;
+  return currentPlanType();
+}
+async function savePlanRecord(planType) {
+  const response = await window.AppAuth.fetch("/api/account/plan", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ planType }) });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.error || "プランを保存できませんでした。");
+  return data.plan;
+}
+async function setPlan(selection) {
+  const planType = selection === "無料プラン" ? "free" : ["年額プラン", "プレミアム"].includes(selection) ? "annual" : ["月額プラン", "スタンダード"].includes(selection) ? "monthly" : selection;
+  if (!Object.hasOwn(labels, planType)) throw new Error("プランを選択してください。");
+  const plan = await savePlanRecord(planType);
+  applySubscription(plan);
+  initializedUid = window.AppAuth?.uid || null;
+  window.dispatchEvent(new Event("plan-state-changed"));
+  return currentPlanType();
+}
+async function cancelPlan() {
+  const response = await window.AppAuth.fetch("/api/account/plan", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ cancel: true }) });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.error || "プランを解約できませんでした。");
+  applySubscription(data.plan);
+  window.dispatchEvent(new Event("plan-state-changed"));
+}
+function currentPlanType() {
+  if (initializedUid && initializedUid === window.AppAuth?.uid) return effectiveType(subscription);
+  if (typeof window !== "undefined" && window.AppAuth?.uid) return "free";
+  return effectiveType(legacyPlan());
+}
+function getSubscription() { return subscription || legacyPlan(); }
+function reset() { subscription = null; initializedUid = null; }
 function usageKey(planType = currentPlanType()) { const now = new Date(); let period; if (planType === "annual") { const startedAt = Number(localStorage.getItem("meylon-plan-started-at")) || Number(localStorage.getItem("meylon-trial-started-at")) || now.getTime(); const start = new Date(startedAt); let cycleYear = now.getFullYear() - start.getFullYear(); const anniversary = new Date(start); anniversary.setFullYear(now.getFullYear()); if (now < anniversary) cycleYear -= 1; period = `${start.getFullYear()}-${String(start.getMonth() + 1).padStart(2, "0")}-${String(start.getDate()).padStart(2, "0")}:${cycleYear}`; } else period = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`; return `meylon-plan-usage:${planType}:${period}`; }
 function getUsage(planType = currentPlanType()) { const raw = JSON.parse(localStorage.getItem(usageKey(planType)) || "{}"); return { simulations: Number(raw.simulations) || 0, chats: Number(raw.chats) || 0, bonusSimulations: Number(raw.bonusSimulations) || 0 }; }
 function canConsumeSimulation(planType = currentPlanType()) { const usage = getUsage(planType); return usage.simulations < getPlanPolicy(planType).simulationLimit || usage.bonusSimulations > 0; }
@@ -17,6 +84,6 @@ function consumeSimulation(planType = currentPlanType()) { const usage = getUsag
 function addBonusSimulations(count = 15, planType = currentPlanType()) { const usage = getUsage(planType); usage.bonusSimulations += Math.max(0, Math.floor(count)); localStorage.setItem(usageKey(planType), JSON.stringify(usage)); return usage.bonusSimulations; }
 function consumeChat(planType = currentPlanType()) { const usage = getUsage(planType); if (!canUseChat(planType, usage.chats)) return false; usage.chats += 1; localStorage.setItem(usageKey(planType), JSON.stringify(usage)); return true; }
 
-const PlanPolicy = { PLAN_POLICIES, getPlanPolicy, isPaidPlan, canUseChat, canGenerateDirection, currentPlanType, usageKey, getUsage, canConsumeSimulation, consumeSimulation, consumeChat, addBonusSimulations };
+const PlanPolicy = { PLAN_POLICIES, getPlanPolicy, isPaidPlan, canUseChat, canGenerateDirection, currentPlanType, initialize, setPlan, cancelPlan, getSubscription, reset, usageKey, getUsage, canConsumeSimulation, consumeSimulation, consumeChat, addBonusSimulations };
 if (typeof window !== "undefined") window.PlanPolicy = PlanPolicy;
 if (typeof module !== "undefined") module.exports = PlanPolicy;

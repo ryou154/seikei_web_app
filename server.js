@@ -4,7 +4,7 @@ const path = require("node:path");
 const { Firestore } = require("@google-cloud/firestore");
 const { BigQuery } = require("@google-cloud/bigquery");
 const { authorize } = require("./auth-server");
-const { createStore, createAccountHandler } = require("./account-store");
+const { createStore, createAccountHandler, effectivePlanType } = require("./account-store");
 const { createImageService } = require("./image-store");
 const { createAccountDeleteHandler } = require("./account-delete");
 const { createClinicStore, createClinicHandler } = require("./clinic-store");
@@ -164,8 +164,9 @@ const server = http.createServer(async (request, response) => {
       return;
     }
     if (request.method === "POST" && request.url === "/api/gemini-chat") {
-      await authorize(request);
-      await handleGeminiChat(request, response);
+      const identity = await authorize(request);
+      const planType = effectivePlanType(await accountDatabase.plan(identity.uid));
+      await handleGeminiChat(request, response, planType);
       return;
     }
 
@@ -239,8 +240,7 @@ async function handleGeminiEdit(request, response) {
   });
 }
 
-async function handleGeminiChat(request, response) {
-  const planType = request.headers["x-meylon-plan"] || "free";
+async function handleGeminiChat(request, response, planType = "free") {
   if (!canUseChat(planType, 0)) return sendJson(response, 403, { error: "チャット相談は有料プランまたは無料トライアルで利用できます。" });
   if (!apiKey) return sendJson(response, 500, { error: "GEMINI_API_KEY が設定されていません。" });
   const body = await readJsonBody(request);

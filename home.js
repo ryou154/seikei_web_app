@@ -57,38 +57,34 @@
     detail.textContent = details[plan] || details["無料プラン"];
   }
 
-  function selectPlan(button) {
-    try {
-      const selectedPlan = button.dataset.plan;
-      if (selectedPlan === "無料プラン") {
-        localStorage.removeItem("seikei-selected-plan");
-        localStorage.removeItem("meylon-plan-started-at");
-        localStorage.removeItem("meylon-plan-ends-at");
-        localStorage.removeItem("meylon-plan-cancelled");
-      } else {
-        const previous = localStorage.getItem("seikei-selected-plan");
-        localStorage.setItem("seikei-selected-plan", selectedPlan);
-        if (!localStorage.getItem("meylon-trial-started-at")) localStorage.setItem("meylon-trial-started-at", String(Date.now()));
-        if (previous !== selectedPlan || !localStorage.getItem("meylon-plan-started-at")) localStorage.setItem("meylon-plan-started-at", String(Date.now()));
-        localStorage.setItem("meylon-plan-ends-at", String(Date.now() + (selectedPlan === "年額プラン" ? 365 : 30) * 24 * 60 * 60 * 1000));
-        localStorage.removeItem("meylon-plan-cancelled");
-      }
-    } catch {}
+  async function selectPlan(button) {
+    await window.PlanPolicy.setPlan(button.dataset.plan);
     updatePlanPrompt();
     updateCurrentPlan();
   }
 
-  document.querySelectorAll(".plan-button").forEach((button) => button.addEventListener("click", () => {
-    selectPlan(button);
+  document.querySelectorAll(".plan-button").forEach((button) => button.addEventListener("click", async () => {
     const status = element("plan-status");
-    status.textContent = `${button.dataset.plan}を選択しました（デモ表示のため決済は発生しません）。`;
-    status.dataset.error = "false";
+    status.textContent = "プランを保存しています…";
+    try {
+      await selectPlan(button);
+      status.textContent = `${button.dataset.plan}を選択しました（テスト表示のため決済は発生しません）。`;
+      status.dataset.error = "false";
+    } catch (error) {
+      status.textContent = error.message || "プランを保存できませんでした。";
+      status.dataset.error = "true";
+    }
   }));
   const planModal = element("plan-modal");
   const closePlanModal = () => { if (planModal) planModal.hidden = true; };
   document.querySelector(".plan-prompt-bubble")?.addEventListener("click", (event) => { event.preventDefault(); if (planModal) planModal.hidden = false; });
   planModal?.querySelectorAll("[data-close-plan-modal]").forEach((item) => item.addEventListener("click", closePlanModal));
-  planModal?.querySelectorAll("[data-plan]").forEach((button) => button.addEventListener("click", () => { selectPlan(button); element("plan-modal-status").textContent = `${button.dataset.plan}を選択しました（デモ表示のため決済は発生しません）。`; }));
+  planModal?.querySelectorAll("[data-plan]").forEach((button) => button.addEventListener("click", async () => {
+    const planStatus = element("plan-modal-status");
+    planStatus.textContent = "プランを保存しています…";
+    try { await selectPlan(button); planStatus.textContent = `${button.dataset.plan}を選択しました（テスト表示のため決済は発生しません）。`; }
+    catch (error) { planStatus.textContent = error.message || "プランを保存できませんでした。"; }
+  }));
   updatePlanPrompt();
   updateCurrentPlan();
   if (new URLSearchParams(location.search).get("open") === "plans" && planModal) planModal.hidden = false;
