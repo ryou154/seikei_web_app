@@ -33,6 +33,15 @@ test("bonus simulations remain available after the included allowance is exhaust
   assert.equal(policy.consumeSimulation(type), false);
 });
 
+test("trial add-on simulations can be used after the trial allowance is exhausted", () => {
+  const type = "trial";
+  storage.set(policy.usageKey(type), JSON.stringify({ simulations: 10, chats: 0, bonusSimulations: 0 }));
+  assert.equal(policy.addBonusSimulations(15, type), 15);
+  assert.equal(policy.canConsumeSimulation(type), true);
+  assert.equal(policy.consumeSimulation(type), true);
+  assert.deepEqual(policy.getUsage(type), { simulations: 10, chats: 0, bonusSimulations: 14 });
+});
+
 test("annual allowance uses the subscription anniversary rather than calendar year", () => {
   storage.set("meylon-plan-started-at", String(new Date(2026, 5, 14).getTime()));
   assert.match(policy.usageKey("annual"), /^meylon-plan-usage:annual:2026-06-14:/);

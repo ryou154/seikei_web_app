@@ -4,6 +4,7 @@ const byId = (id) => document.getElementById(id);
 let busy = false;
 let profileEditing = false;
 function renderPlanStatus() { const type = window.PlanPolicy?.currentPlanType?.() || "free"; const labels = { free: "無料プラン", trial: "無料トライアル", monthly: "月額プラン", annual: "年額プラン" }; const plan = window.PlanPolicy?.getSubscription?.() || {}; const ends = Number(plan.endsAt) || 0; const cancelled = Boolean(plan.cancelled); byId("mypage-plan-name").textContent = labels[type]; byId("mypage-plan-ends").textContent = ends ? new Date(ends).toLocaleDateString("ja-JP") : "期限なし"; byId("mypage-plan-status").textContent = cancelled ? "次回更新停止済み" : "利用中"; byId("mypage-plan-cancel").disabled = type === "free" || cancelled; if (byId("mypage-plan-add")) byId("mypage-plan-add").disabled = type === "free"; }
+function renderPlanUsage() { const type = window.PlanPolicy?.currentPlanType?.() || "free"; const policy = window.PlanPolicy?.getPlanPolicy?.(type); const usage = window.PlanPolicy?.getUsage?.(type); if (!policy || !usage) return; byId("mypage-plan-usage").textContent = `利用数：${usage.simulations}/${policy.simulationLimit}回 / 追加残数：${usage.bonusSimulations}回`; }
 
 function setStatus(id, message, isError = false) {
   const target = byId(id);
@@ -137,8 +138,32 @@ async function showUser(user) {
   byId("profile-user-id").value = user.uid || "";
   content.hidden = false;
   renderPlanStatus();
+  renderPlanUsage();
   if (!byId("mypage-plan-add")) byId("mypage-plan-cancel")?.insertAdjacentHTML("afterend", "<button id=\"mypage-plan-add\" class=\"sub-button\" type=\"button\">15回追加（580円・テスト）</button>");
-  byId("mypage-plan-add")?.addEventListener("click", () => { const type = window.PlanPolicy.currentPlanType(); const message = byId("mypage-plan-message"); if (type === "free") { message.textContent = "追加シミュレーションは有料プランで利用できます。"; return; } const total = window.PlanPolicy.addBonusSimulations(15, type); message.textContent = `シミュレーションを15回追加しました。追加残数：${total}回`; });
+  const addButton = byId("mypage-plan-add");
+  if (addButton && !addButton.dataset.handlerAttached) {
+    addButton.dataset.handlerAttached = "true";
+    addButton.addEventListener("click", async () => {
+      const message = byId("mypage-plan-message");
+      addButton.disabled = true;
+      try {
+        await window.PlanPolicy.initialize();
+        const type = window.PlanPolicy.currentPlanType();
+        if (type === "free") {
+          message.textContent = "追加シミュレーションは有料プランで利用できます。";
+          return;
+        }
+        const total = window.PlanPolicy.addBonusSimulations(15, type);
+        renderPlanUsage();
+        message.textContent = `テスト用に15回追加しました。追加残数：${total}回`;
+      } catch (error) {
+        message.textContent = error.message || "追加回数を保存できませんでした。再読み込みしてお試しください。";
+      } finally {
+        renderPlanStatus();
+      }
+    });
+  }
+  renderPlanStatus();
   setProfileEditing(false);
   status.textContent = "マイページを読み込みました。";
 }
@@ -149,7 +174,7 @@ async function initialize() {
     const sdk = appAuth.firebaseSdk;
     const auth = appAuth.firebaseAuth;
     byId("mypage-plan-cancel")?.addEventListener("click", async () => { if (!confirm("次回更新を停止しますか？契約期間終了までは利用できます。")) return; try { await window.PlanPolicy.cancelPlan(); byId("mypage-plan-message").textContent = "次回更新を停止しました。"; renderPlanStatus(); } catch (error) { byId("mypage-plan-message").textContent = error.message || "解約手続きを完了できませんでした。"; } });
-    window.addEventListener("plan-state-changed", renderPlanStatus);
+    window.addEventListener("plan-state-changed", () => { renderPlanStatus(); renderPlanUsage(); });
 
     window.addEventListener("app-authorized", () => { void showUser(auth.currentUser); });
     window.addEventListener("auth-state-changed", () => {
