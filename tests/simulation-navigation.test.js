@@ -77,3 +77,12 @@ test('a simulation keeps the plan used when it started for its direction control
  const result={planType:"annual",faceAnalysis:{scan:{completed:false,views:{front:{}}}}};
  assert.equal(vm.runInContext(`getResultDirections(${JSON.stringify(result)}).length`,app.context),7);
 });
+test('on-demand direction generation sends only the selected scan view and keeps the front After as canonical input',async()=>{
+ const app=setup();
+ app.context.directionCalls=[];
+ vm.runInContext(`createGeminiAfterImage=async(result,source,direction)=>{directionCalls.push({views:Object.keys(result.faceAnalysis.scan.views),source,direction});return {image:'after-'+direction};}`,app.context);
+ const result={faceAnalysis:{scan:{views:{front:{imageData:'scan-front'},left45:{imageData:'scan-left'},right45:{imageData:'scan-right'}}}}};
+ const generated=await vm.runInContext('createDirectionalAfterImage',app.context)(result,'canonical-front-after','left45');
+ assert.equal(generated.image,'after-left45');
+ assert.deepEqual(JSON.parse(JSON.stringify(app.context.directionCalls[0])),{views:['front','left45'],source:'canonical-front-after',direction:'left45'});
+});

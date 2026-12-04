@@ -1573,10 +1573,8 @@ async function renderResult(result) {
     }
     if (!stillCurrent()) return;
     result.afterImage = generatedImage;
-    setSimulationStatus("全方向のAfter画像を生成しています…");
-    const generatedViews = await generateDirectionalAfterImages(result, generatedImage);
-    if (!stillCurrent()) return;
     setSimulationStatus("正面のAfter画像を表示しています…");
+    const generatedViews = { front: generatedImage, generationErrors: {}, pending: new Set() };
     renderDirectionalAfterViewer(afterImage, generatedImage, result, generatedViews);
     renderDirectionalBeforeViewer(beforeImage, result);
     result.afterFaceAnalysis = await analyzeFaceImage(generatedImage);
@@ -1587,9 +1585,8 @@ async function renderResult(result) {
       result.faceAnalysis,
       result.afterFaceAnalysis
     );
-    const directionFailures = Object.keys(generatedViews.generationErrors || {});
-    setSimulationStatus(directionFailures.length
-      ? `シミュレーション完了（After画像は${getResultDirections(result).length - directionFailures.length}/${getResultDirections(result).length}方向）。未生成: ${directionFailures.join("・")}`
+    setSimulationStatus(getResultDirections(result).length > 1
+      ? "正面の生成が完了しました。他の方向はボタンを押して生成できます。"
       : "シミュレーションが完了しました。");
   } catch (error) {
     if (!stillCurrent()) return;
@@ -1668,60 +1665,24 @@ function getResultDirections(result) {
   return allowed;
 }
 
-async function generateDirectionalAfterImages(result, frontImage) {
-  const directions = getResultDirections(result);
-  const generated = { front: frontImage };
-  if (directions.length < 2 || result.profile.imageEngine !== "gemini") return generated;
-
-  const entries = [];
-  const generationErrors = {};
-  const total = directions.length;
-  let completed = 1;
-  setSimulationStatus(`ただいま生成しています… ${completed}/${total}方向（${Math.round(completed / total * 100)}%）`);
-  for (const direction of directions.slice(1)) {
-    setSimulationStatus(`ただいま生成しています… ${completed + 1}/${total}方向（${Math.round((completed + 1) / total * 100)}%）`);
-    const scanViews = result.faceAnalysis?.scan?.views || {};
-    const directionViews = Object.fromEntries(
-      ["front", direction].filter((key) => scanViews[key]).map((key) => [key, scanViews[key]])
-    );
-    const directionResult = {
-      ...result,
-      faceAnalysis: {
-        ...result.faceAnalysis,
-        scan: { ...result.faceAnalysis?.scan, views: directionViews }
-      }
-    };
-    try {
-      const directionalResult = await createGeminiAfterImage(directionResult, frontImage, direction);
-      entries.push([direction, directionalResult.image]);
-      completed += 1;
-      setSimulationStatus(`生成中… ${completed}/${total}方向（${Math.round(completed / total * 100)}%）`);
-    } catch (error) {
-      console.error(`Directional simulation failed (${direction})`, error);
-      setSimulationStatus(`${direction}方向を再試行しています… ${completed + 1}/${total}方向`);
-      try {
-        await new Promise((resolve) => setTimeout(resolve, 500));
-        const retryResult = await createGeminiAfterImage(directionResult, frontImage, direction);
-        entries.push([direction, retryResult.image]);
-      } catch (retryError) {
-        console.error(`Directional simulation retry failed (${direction})`, retryError);
-        generationErrors[direction] = retryError?.message || error?.message || "画像生成に失敗しました。";
-        entries.push([direction, null]);
-      }
-      completed += 1;
-      setSimulationStatus(generationErrors[direction]
-        ? `${direction}方向の生成に失敗しました。${completed}/${total}方向を確認中…`
-        : `生成中… ${completed}/${total}方向（${Math.round(completed / total * 100)}%）`);
+async function createDirectionalAfterImage(result, frontImage, direction) {
+  const scanViews = result.faceAnalysis?.scan?.views || {};
+  const directionViews = Object.fromEntries(
+    ["front", direction].filter((key) => scanViews[key]).map((key) => [key, scanViews[key]])
+  );
+  const directionResult = {
+    ...result,
+    faceAnalysis: {
+      ...result.faceAnalysis,
+      scan: { ...result.faceAnalysis?.scan, views: directionViews }
     }
-  }
-  entries.forEach(([direction, image]) => {
-    if (image) generated[direction] = image;
-  });
-  generated.generationErrors = generationErrors;
-  return generated;
+  };
+  return createGeminiAfterImage(directionResult, frontImage, direction);
 }
 
 function renderDirectionalAfterViewer(container, frontImage, result, generated = { front: frontImage }) {
+  generated.generationErrors ||= {};
+  generated.pending ||= new Set();
   const views = result.faceAnalysis?.scan?.views || {};
   const labels = { front: "正面", left45: "左45°", right45: "右45°", left90: "左真横", right90: "右真横", up: "上", down: "下" };
   const scanKeys = { front: ["front"], left45: ["left45"], right45: ["right45"], left90: ["left90"], right90: ["right90"], up: ["up"], down: ["down"] };
@@ -1755,18 +1716,16 @@ function renderDirectionalAfterViewer(container, frontImage, result, generated =
   const image = container.querySelector(".directional-after-image");
   const status = container.querySelector(".directional-after-status");
   const tabs = container.querySelectorAll(".directional-after-tab");
+  let summary;
   if (directions.length > 1) {
-    const generatedCount = directions.filter((direction) => Boolean(generated[direction])).length;
-    const failedLabels = Object.keys(generated.generationErrors || {}).map((direction) => labels[direction] || direction);
-    const summary = document.createElement("p");
+    summary = document.createElement("p");
     summary.className = "directional-generation-summary";
     summary.setAttribute("role", "status");
-    summary.textContent = generatedCount === directions.length
-      ? `${generatedCount}方向のAfter画像を生成しました。`
-      : `${generatedCount}/${directions.length}方向のAfter画像を生成しました。未生成: ${failedLabels.join("・") || "正面以外"}。`;
+    summary.textContent = "正面を生成しました。他の方向はボタンを押すと生成されます。";
     container.querySelector(".directional-after-viewer")?.append(summary);
   }
   tabs.forEach((tab) => tab.addEventListener("click", async () => {
+    if (generated.pending.size) return;
     const direction = tab.dataset.direction;
     tabs.forEach((item) => {
       const active = item === tab;
@@ -1783,11 +1742,36 @@ function renderDirectionalAfterViewer(container, frontImage, result, generated =
     const scanImage = scanKeys[direction]?.map((key) => views[key]?.imageData).find(Boolean) || views.front?.imageData;
     image.src = scanImage;
     image.alt = `${labels[direction]}のスキャン画像`;
-    const reason = generated.generationErrors?.[direction];
-    status.textContent = reason
-      ? `${labels[direction]}Afterの生成失敗: ${reason}`
-      : `${labels[direction]}Afterは未生成のため、スキャン画像を表示しています。`;
     document.dispatchEvent(new CustomEvent("after-direction-change", { detail: { direction } }));
+    if (generated.pending.has(direction)) return;
+    if (result.profile.imageEngine !== "gemini") {
+      status.textContent = "この生成方法では方向別のAfter画像を生成できません。";
+      return;
+    }
+
+    generated.pending.add(direction);
+    tabs.forEach((item) => { item.disabled = true; });
+    status.textContent = `${labels[direction]}のAfter画像を生成しています…`;
+    if (summary) summary.textContent = `${labels[direction]}を生成中です。しばらくお待ちください。`;
+    try {
+      const directionalResult = await createDirectionalAfterImage(result, frontImage, direction);
+      generated[direction] = directionalResult.image;
+      delete generated.generationErrors[direction];
+      if (tab.classList.contains("is-active")) {
+        image.src = directionalResult.image;
+        image.alt = `シミュレーション後の${labels[direction]}画像`;
+        status.textContent = `${labels[direction]}のAfter画像`;
+      }
+      const generatedCount = directions.filter((item) => Boolean(generated[item])).length;
+      if (summary) summary.textContent = `${generatedCount}/${directions.length}方向のAfter画像を生成しました。未生成の方向はボタンから生成できます。`;
+    } catch (error) {
+      generated.generationErrors[direction] = error?.message || "画像生成に失敗しました。";
+      status.textContent = `${labels[direction]}の生成に失敗しました。もう一度ボタンを押すと再試行できます。`;
+      if (summary) summary.textContent = `${labels[direction]}の生成に失敗しました。ボタンから再試行できます。`;
+    } finally {
+      generated.pending.delete(direction);
+      tabs.forEach((item) => { item.disabled = false; });
+    }
   }));
 }
 
