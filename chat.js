@@ -46,34 +46,39 @@ function updateAccess() { const planType = window.PlanPolicy?.currentPlanType?.(
 function escapeHtml(value) { return value.replace(/[&<>"']/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[character])); }
 function formatChatText(text) { return escapeHtml(text).replace(/^#{1,6}\s*(.+)$/gm, "<strong class=\"chat-heading-line\">$1</strong>").replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>").replace(/__(.+?)__/g, "<strong>$1</strong>").replace(/^---+$/gm, "").replace(/\n/g, "<br>"); }
 function addMessage(role, text, welcome = false) { const item = document.createElement("p"); item.className = `chat-message chat-message-${role}${welcome ? " chat-message-welcome" : ""}`; item.innerHTML = formatChatText(text); messages.append(item); messages.scrollTop = messages.scrollHeight; return item; }
-function summarizeForSimulation(text) {
-  const source = String(text || "").replace(/\\(?=\r?\n)/g, "").replace(/```[\s\S]*?```/g, "");
-  if (!source.trim()) return "";
-  const lines = source.split(/\r?\n/).map((line) => line
-    .replace(/^\s*(?:#{1,6}|[-*])\s*/, "")
-    .replace(/\*\*(.*?)\*\*/g, "$1")
-    .replace(/__(.*?)__/g, "$1")
-    .replace(/\s+/g, " ")
-    .trim()).filter(Boolean);
-  const wanted = [];
-  let section = "";
-  for (const line of lines) {
-    if (/希望の整理|希望内容|施術候補|一般的な施術/.test(line)) {
-      section = /施術候補|一般的な施術/.test(line) ? "candidate" : "wish";
-      continue;
-    }
-    if (/注意点|リスク|医師に聞く|カウンセリング|ダウンタイム|持続性/.test(line)) {
-      section = "skip";
-      continue;
-    }
-    if (section === "wish" || section === "candidate") {
-      const concise = line.replace(/^[0-9]+[.)]\s*/, "");
-      if (concise.length > 8) wanted.push(section === "candidate" ? `施術候補：${concise}` : concise);
-    }
-    if (wanted.length >= 6) break;
+function summarizeForSimulation(responseText, userText = "") {
+  const source = `${userText}\n${responseText}`.replace(/\\(?=\r?\n)/g, "").replace(/\*\*(.*?)\*\*/g, "$1").replace(/__(.*?)__/g, "$1").replace(/\s+/g, " ").trim();
+  if (!source) return "";
+  const areas = [];
+  const goals = [];
+  if (/二重|目元|まぶた|目頭|目尻|涙袋/.test(source)) {
+    areas.push("目元");
+    if (/二重/.test(source)) goals.push("二重のラインを整える");
+    if (/ぱっちり|大きく/.test(source)) goals.push("目を大きく見せる");
+    if (/目頭/.test(source)) goals.push("目頭の印象を整える");
+    if (/目尻|たれ目|つり目/.test(source)) goals.push("目尻の印象を整える");
+    if (/涙袋/.test(source)) goals.push("涙袋を自然に整える");
   }
-  const fallback = lines.filter((line) => /希望|施術|仕上がり|自然|二重|目元|鼻|輪郭|フェイスライン/.test(line)).slice(0, 3);
-  return (wanted.length ? wanted : fallback).join(" ").slice(0, 360).trim();
+  if (/鼻|鼻筋|鼻先|小鼻/.test(source)) {
+    areas.push("鼻");
+    if (/鼻筋|高さ|高く/.test(source)) goals.push("鼻筋・高さを整える");
+    if (/鼻先/.test(source)) goals.push("鼻先を整える");
+    if (/小鼻|鼻翼/.test(source)) goals.push("小鼻をすっきり見せる");
+  }
+  if (/輪郭|フェイスライン|頬|エラ|あご|顎/.test(source)) {
+    areas.push("輪郭");
+    if (/シャープ|すっきり|細く/.test(source)) goals.push("輪郭をすっきり・シャープに見せる");
+    if (/エラ/.test(source)) goals.push("エラの張りを目立ちにくくする");
+    if (/あご|顎/.test(source)) goals.push("あごの形を整える");
+  }
+  const procedureNames = ["埋没法", "二重切開", "全切開", "目頭切開", "目尻切開", "隆鼻術", "鼻尖形成", "小鼻縮小", "ヒアルロン酸", "プロテーゼ", "糸リフト", "脂肪吸引"];
+  const procedures = procedureNames.filter((name) => source.includes(name)).slice(0, 3);
+  if (!areas.length && !goals.length && !procedures.length) return source.slice(0, 240);
+  const result = [];
+  if (areas.length) result.push(`部位：${[...new Set(areas)].join("・")}`);
+  if (goals.length) result.push(`希望：${[...new Set(goals)].slice(0, 4).join("、")}`);
+  if (procedures.length) result.push(`施術候補：${procedures.join("、")}`);
+  return result.join("。 ").slice(0, 360).trim();
 }
 function readImage() { const file = imageInput.files?.[0]; return file ? new Promise((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(reader.result); reader.onerror = reject; reader.readAsDataURL(file); }) : Promise.resolve(null); }
 async function sendChat(event) {
@@ -93,10 +98,10 @@ document.querySelectorAll("[data-prompt]").forEach((button) => button.addEventLi
 document.getElementById("chat-simulate")?.addEventListener("click", () => {
   const assistantMessages = conversation.filter((message) => message.role === "assistant").map((message) => message.text.trim()).filter(Boolean);
   const userMessages = conversation.filter((message) => message.role === "user").map((message) => message.text.trim()).filter(Boolean);
-  const text = summarizeForSimulation(assistantMessages.at(-1)) || userMessages.at(-1) || "";
+  const text = summarizeForSimulation(assistantMessages.at(-1), userMessages.at(-1)) || userMessages.at(-1) || "";
   if (text) {
     try {
-      localStorage.setItem(chatSimulationRequestKey, JSON.stringify({ text, sourceText: assistantMessages.at(-1) || "", createdAt: Date.now() }));
+      localStorage.setItem(chatSimulationRequestKey, JSON.stringify({ text, sourceText: assistantMessages.at(-1) || "", userText: userMessages.at(-1) || "", createdAt: Date.now() }));
     } catch {}
   }
   location.href = "/app.html#input-title";
