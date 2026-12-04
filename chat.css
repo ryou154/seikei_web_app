@@ -120,6 +120,22 @@
   margin: 0;
   background: #fff;
 }
+body.chat-page::after {
+  content: "";
+  position: fixed;
+  z-index: 19;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 245px;
+  background: #fff;
+  pointer-events: none;
+}
+.chat-history-actions { display: flex; align-items: center; gap: 8px; margin-top: 14px; }
+.chat-history-actions .chat-history-toggle { margin: 0; }
+.chat-new-toggle { padding: 8px 12px; border: 1px solid var(--line); border-radius: 999px; background: #fff; color: #145b73; cursor: pointer; }
+.chat-history-list button { display: grid; gap: 3px; width: 100%; }
+.chat-history-list button small { color: var(--muted); font-size: 11px; }
 .navigation-prompts { z-index: 100; }
 .navigation-help-prompt { position: relative; z-index: 1000; }
 @media (max-width: 640px) {

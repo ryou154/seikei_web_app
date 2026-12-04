@@ -18,23 +18,32 @@ messages.append(status);
 status.classList.add("chat-generating-status");
 document.querySelector(".home-chat-fallback")?.remove();
 const chatHistoryKey = "meylon-chat-history";
+let currentChatId = `chat-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 const historyToggle = document.createElement("button");
 historyToggle.type = "button";
 historyToggle.className = "chat-history-toggle";
 historyToggle.textContent = "☰ 過去のチャット";
+const newChatButton = document.createElement("button");
+newChatButton.type = "button";
+newChatButton.className = "chat-new-toggle";
+newChatButton.textContent = "＋ 新しいチャット";
+const historyActions = document.createElement("div");
+historyActions.className = "chat-history-actions";
+historyActions.append(historyToggle, newChatButton);
 const historyPanel = document.createElement("aside");
 historyPanel.className = "chat-history-panel";
 historyPanel.hidden = true;
 historyPanel.innerHTML = "<strong>過去のチャット</strong><div class=\"chat-history-list\"></div>";
-content.querySelector(".chat-panel")?.prepend(historyPanel, historyToggle);
+content.querySelector(".chat-panel")?.prepend(historyPanel, historyActions);
 function readChatHistory() { try { return JSON.parse(localStorage.getItem(chatHistoryKey) || "[]"); } catch { return []; } }
 function renderChatHistory() {
   const list = historyPanel.querySelector(".chat-history-list"); list.replaceChildren();
-  readChatHistory().forEach((entry, index) => { const button = document.createElement("button"); button.type = "button"; button.textContent = entry.title || "相談履歴"; button.addEventListener("click", () => { messages.replaceChildren(); conversation.splice(0, conversation.length, ...entry.messages); entry.messages.forEach((message) => addMessage(message.role, message.text)); historyPanel.hidden = true; }); list.append(button); });
+  readChatHistory().forEach((entry) => { const button = document.createElement("button"); button.type = "button"; button.innerHTML = `<strong>${escapeHtml(entry.title || "相談履歴")}</strong><small>${entry.updatedAt ? new Date(entry.updatedAt).toLocaleString("ja-JP") : ""}</small>`; button.addEventListener("click", () => { currentChatId = entry.id || currentChatId; messages.replaceChildren(status); status.textContent = ""; conversation.splice(0, conversation.length, ...(entry.messages || [])); entry.messages?.forEach((message) => addMessage(message.role, message.text)); summary.hidden = true; historyPanel.hidden = true; }); list.append(button); });
   if (!list.children.length) { const empty = document.createElement("small"); empty.textContent = "保存されたチャットはありません。"; list.append(empty); }
 }
-function saveChatHistory() { const history = readChatHistory(); const title = conversation.find((message) => message.role === "user")?.text || "相談履歴"; history.unshift({ title: title.slice(0, 28), messages: conversation.slice(-20) }); try { localStorage.setItem(chatHistoryKey, JSON.stringify(history.slice(0, 20))); } catch {} renderChatHistory(); }
+function saveChatHistory() { const messagesToSave = conversation.filter((message) => message.role === "user" || message.role === "assistant").slice(-20); if (!messagesToSave.length) return; const history = readChatHistory().filter((entry) => entry.id !== currentChatId); const title = messagesToSave.find((message) => message.role === "user")?.text || "相談履歴"; history.unshift({ id: currentChatId, title: title.slice(0, 28), messages: messagesToSave, updatedAt: Date.now() }); try { localStorage.setItem(chatHistoryKey, JSON.stringify(history)); } catch {} renderChatHistory(); }
 historyToggle.addEventListener("click", () => { historyPanel.hidden = !historyPanel.hidden; if (!historyPanel.hidden) renderChatHistory(); });
+newChatButton.addEventListener("click", () => { saveChatHistory(); currentChatId = `chat-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`; conversation.splice(0, conversation.length); messages.replaceChildren(status); status.textContent = ""; summary.hidden = true; input.value = ""; imageInput.value = ""; historyPanel.hidden = true; addMessage("assistant", "何を相談しましょうか？", true); input.focus(); });
 const accessDialog = document.createElement("dialog");
 accessDialog.style.cssText = "border:1px solid #cfe3ea;border-radius:12px;padding:28px;max-width:460px;color:#173c4e;box-shadow:0 20px 60px rgba(23,60,78,.2)";
 accessDialog.innerHTML = "<h2>チャット相談は有料プラン限定です</h2><p>この画面は有料プランのユーザーのみ利用できます。</p><div><button type=\"button\" data-plan-link>有料プランに変更する</button><button type=\"button\" data-home-link>ホーム画面に戻る</button></div>";
