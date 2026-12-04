@@ -117,7 +117,9 @@ document.getElementById("chat-simulate")?.addEventListener("click", () => {
   const text = summarizeForSimulation(assistantMessages.at(-1), userMessages.at(-1)) || userMessages.at(-1) || "";
   if (text) {
     try {
-      localStorage.setItem(chatSimulationRequestKey, JSON.stringify({ text, sourceText: assistantMessages.at(-1) || "", userText: userMessages.at(-1) || "", createdAt: Date.now() }));
+      const handoff = JSON.stringify({ text, sourceText: assistantMessages.at(-1) || "", userText: userMessages.at(-1) || "", createdAt: Date.now() });
+      localStorage.setItem(chatSimulationRequestKey, handoff);
+      sessionStorage.setItem(chatSimulationRequestKey, handoff);
     } catch {}
   }
   location.href = "/app.html#input-title";

@@ -57,15 +57,19 @@ function checkDetailsFromChat(text) {
 function applyChatSimulationRequest() {
   if (!requestTextInput) return;
   try {
-    const saved = JSON.parse(localStorage.getItem(chatSimulationRequestKey) || "null");
+    const raw = localStorage.getItem(chatSimulationRequestKey) || sessionStorage.getItem(chatSimulationRequestKey) || "null";
+    const saved = JSON.parse(raw);
     if (!saved?.text) return;
     requestTextInput.value = saved.text;
     requestTextInput.dispatchEvent(new Event("input", { bubbles: true }));
-    checkDetailsFromChat([saved.text, saved.sourceText].filter(Boolean).join("\n"));
+    checkDetailsFromChat([saved.text, saved.sourceText, saved.userText].filter(Boolean).join("\n"));
     localStorage.removeItem(chatSimulationRequestKey);
+    sessionStorage.removeItem(chatSimulationRequestKey);
   } catch {}
 }
 applyChatSimulationRequest();
+window.addEventListener("app-authorized", () => window.setTimeout(applyChatSimulationRequest, 0));
+window.setTimeout(applyChatSimulationRequest, 250);
 const genderSelect = document.getElementById("gender-select");
 const genderRadios = [...document.querySelectorAll('input[name="gender-choice"]')];
 genderRadios.forEach((radio) => {
