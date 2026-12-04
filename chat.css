@@ -65,7 +65,7 @@
 .quick-prompts { position: relative; z-index: 3; margin: 0 0 12px; padding: 8px 0 4px; background: rgba(255, 255, 255, .94); }
 .quick-prompts button { background: transparent; }
 .chat-composer { position: relative; bottom: auto; padding: 10px 14px; border-radius: 18px; box-shadow: 0 8px 24px rgba(32, 82, 102, .12); }
-.chat-composer textarea { height: 48px; min-height: 48px; padding-right: 52px; resize: none; line-height: 1.5; }
+.chat-composer textarea { height: 72px; min-height: 72px; padding-right: 52px; resize: none; line-height: 1.5; }
 .chat-composer-tools { position: static; display: block; border-top: 0; padding-top: 4px; padding-bottom: 25px; }
 .chat-attach span::before { content: "+ "; font-size: 17px; }
 .chat-composer-tools small { position: absolute; left: 0; bottom: 0; }
