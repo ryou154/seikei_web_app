@@ -1166,7 +1166,7 @@ simulateButton.addEventListener("click", async () => {
       showSimulationError("シミュレーション回数を確認できませんでした。画面を再読み込みしてください。");
       return;
     }
-    latestResult = createSimulationResult(requestText);
+    latestResult = createSimulationResult(requestText, planType);
     setSimulationStep("result");
     setSimulationStatus("顔画像を解析しています…");
     // Move to the result area immediately so progress is visible whether the
@@ -1334,7 +1334,7 @@ function readProfile() {
   };
 }
 
-function createSimulationResult(requestText) {
+function createSimulationResult(requestText, planType = window.PlanPolicy?.currentPlanType?.() || "free") {
   const profile = readProfile();
   const designLabels = createDesignLabels(profile);
   const keywords = buildKeywords(requestText, profile, designLabels);
@@ -1352,6 +1352,7 @@ function createSimulationResult(requestText) {
 
   return {
     requestText,
+    planType,
     profile,
     designLabels,
     category: designLabels.style,
@@ -1620,7 +1621,7 @@ async function renderResult(result) {
 }
 
 function getResultDirections(result) {
-  const planType = window.PlanPolicy?.currentPlanType?.() || "free";
+  const planType = result.planType || window.PlanPolicy?.currentPlanType?.() || "free";
   const allowed = window.PlanPolicy?.getPlanPolicy?.(planType)?.directions || ["front"];
   const scanned = Object.keys(result.faceAnalysis?.scan?.views || {});
   // A completed multi-angle scan is itself evidence that this run was started
@@ -1659,10 +1660,20 @@ async function generateDirectionalAfterImages(result, frontImage) {
       setSimulationStatus(`生成中… ${completed}/${total}方向（${Math.round(completed / total * 100)}%）`);
     } catch (error) {
       console.error(`Directional simulation failed (${direction})`, error);
-      generationErrors[direction] = error?.message || "画像生成に失敗しました。";
-      entries.push([direction, null]);
+      setSimulationStatus(`${direction}方向を再試行しています… ${completed + 1}/${total}方向`);
+      try {
+        await new Promise((resolve) => setTimeout(resolve, 500));
+        const retryResult = await createGeminiAfterImage(directionResult, frontImage, direction);
+        entries.push([direction, retryResult.image]);
+      } catch (retryError) {
+        console.error(`Directional simulation retry failed (${direction})`, retryError);
+        generationErrors[direction] = retryError?.message || error?.message || "画像生成に失敗しました。";
+        entries.push([direction, null]);
+      }
       completed += 1;
-      setSimulationStatus(`${direction}方向の生成に失敗しました。${completed}/${total}方向を確認中…`);
+      setSimulationStatus(generationErrors[direction]
+        ? `${direction}方向の生成に失敗しました。${completed}/${total}方向を確認中…`
+        : `生成中… ${completed}/${total}方向（${Math.round(completed / total * 100)}%）`);
     }
   }
   entries.forEach(([direction, image]) => {

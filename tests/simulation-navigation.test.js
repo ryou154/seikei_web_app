@@ -59,3 +59,12 @@ test('a completed multi-angle scan keeps all seven After directions available',(
  app.context.window.PlanPolicy={currentPlanType:()=>"annual",getPlanPolicy:()=>({directions:["front","left45","right45","left90","right90","up","down"]})};
  assert.equal(vm.runInContext('getResultDirections({faceAnalysis:{scan:{completed:false,views:{front:{}}}}}).length',app.context),7);
 });
+test('a simulation keeps the plan used when it started for its direction controls',()=>{
+ const app=setup();
+ app.context.window.PlanPolicy={
+  currentPlanType:()=>"free",
+  getPlanPolicy:type=>({directions:type==="annual"?["front","left45","right45","left90","right90","up","down"]:["front"]})
+ };
+ const result={planType:"annual",faceAnalysis:{scan:{completed:false,views:{front:{}}}}};
+ assert.equal(vm.runInContext(`getResultDirections(${JSON.stringify(result)}).length`,app.context),7);
+});
