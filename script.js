@@ -169,13 +169,17 @@ function setSimulationStatus(message) {
   simulationError?.classList.add("hidden");
 }
 function setSimulationProgress(completed, total = 7) {
-  if (!simulationProgress) return;
   const safeCompleted = Math.max(0, Math.min(total, completed));
   const percentage = Math.round((safeCompleted / total) * 100);
-  simulationProgress.hidden = safeCompleted >= total;
-  simulationProgress.textContent = safeCompleted >= total
-    ? ""
-    : `${percentage}%生成中（${safeCompleted}/${total}方向）`;
+  const text = safeCompleted >= total ? "" : `${percentage}%生成中（${safeCompleted}/${total}方向）`;
+  if (simulationProgress) {
+    simulationProgress.hidden = safeCompleted >= total;
+    simulationProgress.textContent = text;
+  }
+  document.querySelectorAll(".after-generation-progress").forEach((element) => {
+    element.hidden = safeCompleted >= total;
+    element.textContent = text;
+  });
 }
 
 function showSimulationError(message) {
@@ -1548,7 +1552,7 @@ async function renderResult(result) {
 
   result.beforeImage = selectedImageData;
   beforeImage.innerHTML = `<img src="${selectedImageData}" alt="シミュレーション前の画像">`;
-  afterImage.innerHTML = `<div class="loading-state">After画像を生成しています...</div>`;
+  afterImage.innerHTML = '<div class="loading-state">After画像を生成しています...<span class="after-generation-progress" role="status" aria-live="polite"></span></div>';
   result.faceAnalysis = await analyzeSelectedFace();
   const inputValidation = window.InputGuard?.validateFaceInput(result.faceAnalysis);
   if (inputValidation && !inputValidation.ok) throw new Error(inputValidation.message);
