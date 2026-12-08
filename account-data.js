@@ -66,10 +66,13 @@
 
   async function request(path, options = {}) {
     const planType = window.PlanPolicy?.currentPlanType?.() || "free";
+    const headers = new Headers(options.headers);
+    if (options.body && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
+    if (!headers.has("X-Meylon-Plan")) headers.set("X-Meylon-Plan", planType);
     const response = await window.AppAuth.fetch(path, {
       ...options,
       cache: "no-store",
-      headers: { ...(options.body ? { "Content-Type": "application/json" } : {}), "X-Meylon-Plan": planType }
+      headers
     });
     const data = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(data.error || "クラウド保存を利用できませんでした。");
@@ -124,6 +127,7 @@
     return new Promise((resolve, reject) => {
       const image = new Image();
       image.addEventListener("load", () => {
+        try {
         const maxSize = 1200;
         const scale = Math.min(1, maxSize / Math.max(image.naturalWidth, image.naturalHeight));
         const canvas = document.createElement("canvas");
@@ -134,6 +138,7 @@
         context.imageSmoothingQuality = "high";
         context.drawImage(image, 0, 0, canvas.width, canvas.height);
         resolve(canvas.toDataURL("image/jpeg", 0.76));
+        } catch { reject(new Error("保存用画像の軽量化に失敗しました。")); }
       });
       image.addEventListener("error", () => reject(new Error("保存用画像の軽量化に失敗しました。")));
       image.src = dataUrl;
@@ -160,26 +165,18 @@
           relatedProcedures: result.adjustmentSummary?.relatedProcedures || []
         }
       };
-      await request("/api/account/history", { method: "PUT", body: JSON.stringify(payload) });
-      if (!controls.imageConsent.checked) {
-        setStatus(controls.saveStatus, "分析結果をクラウド履歴に保存しました。画像は保存していません。");
-        return;
-      }
-      if (!result.beforeImage || !result.afterImage) {
-        throw new Error("分析結果は保存しましたが、保存対象の画像を確認できませんでした。");
-      }
-      try {
-        setStatus(controls.saveStatus, "分析結果を保存しました。画像を軽量化して保存しています...");
+      if (controls.imageConsent.checked) {
+        if (!result.beforeImage || !result.afterImage) throw new Error("保存対象の画像を確認できませんでした。履歴は保存していません。");
+        setStatus(controls.saveStatus, "画像を軽量化して、分析結果とまとめて保存しています...");
         const [before, after] = await Promise.all([
           prepareImageForStorage(result.beforeImage), prepareImageForStorage(result.afterImage)
         ]);
-        await request(`/api/account/history/${encodeURIComponent(payload.id)}/images`, {
-          method: "PUT", body: JSON.stringify({ before, after })
-        });
-        setStatus(controls.saveStatus, "分析結果と画像を本人専用のクラウド領域に保存しました。");
-      } catch (error) {
-        throw new Error(`分析結果は保存しましたが、画像保存に失敗しました。${error.message}`);
+        payload.images = { before, after };
       }
+      await request("/api/account/history", { method: "PUT", body: JSON.stringify(payload) });
+      setStatus(controls.saveStatus, controls.imageConsent.checked
+        ? "分析結果と画像を本人専用のクラウド領域に保存しました。"
+        : "分析結果をクラウド履歴に保存しました。画像は保存していません。");
     });
   }
 

@@ -29,7 +29,7 @@ const clinicDatabase = createClinicStore(firestore);
 const clinicAdminDatabase = createClinicAdminStore(firestore);
 const inquiryDatabase = createInquiryStore(firestore);
 const imageService = createImageService({ historyStore: accountDatabase });
-const handleAccount = createAccountHandler({ getStore: () => accountDatabase, deleteImages: imageService.deleteHistories });
+const handleAccount = createAccountHandler({ getStore: () => accountDatabase, deleteImages: imageService.deleteHistories, saveWithImages: imageService.saveWithImages });
 const handleAccountDelete = createAccountDeleteHandler({ getStore: () => accountDatabase });
 const handleClinics = createClinicHandler({ getStore: () => clinicDatabase });
 const handleClinicAdmin = createClinicAdminHandler({ getStore: () => clinicAdminDatabase });
@@ -665,18 +665,7 @@ function serveStatic(request, response) {
 }
 
 function readJsonBody(request) {
-  return new Promise((resolve, reject) => {
-    let data = "";
-
-    request.on("data", (chunk) => {
-      data += chunk;
-      if (data.length > 12 * 1024 * 1024) {
-        reject(new Error("画像サイズが大きすぎます。"));
-      }
-    });
-    request.on("end", () => resolve(JSON.parse(data || "{}")));
-    request.on("error", reject);
-  });
+  return require("./json-body").readJson(request, { maxBytes: 12 * 1024 * 1024 });
 }
 
 function parseDataUrl(dataUrl) {
