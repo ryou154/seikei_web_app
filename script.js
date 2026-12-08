@@ -151,29 +151,14 @@ let privacyGeneration = 0;
 let cropperInstance = null;
 openCropButton.hidden = true;
 
-const FREE_SIMULATION_LIMIT = 10;
 function currentPlanName() {
   try { return localStorage.getItem("seikei-selected-plan") || "無料プラン"; } catch { return "無料プラン"; }
 }
 function isPaidPlan() {
-  return ["スタンダード", "プレミアム", "月額プラン", "年額プラン"].includes(currentPlanName());
+  const planType = window.PlanPolicy?.currentPlanType?.();
+  if (planType) return ["trial", "monthly", "annual"].includes(planType);
+  return ["スタンダード", "プレミアム", "月額プラン", "年額プラン", "無料トライアル"].includes(currentPlanName());
 }
-function currentUsageKey() {
-  const now = new Date();
-  const month = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
-  return `seikei-simulation-usage:${window.AppAuth?.uid || "anonymous"}:${month}`;
-}
-function reserveFreeSimulation() {
-  if (isPaidPlan()) return true;
-  const key = currentUsageKey();
-  const used = Number(localStorage.getItem(key) || 0);
-  if (used >= FREE_SIMULATION_LIMIT) {
-    throw new Error("無料プランの今月のシミュレーション回数（10回）に達しました。次月までお待ちください。");
-  }
-  localStorage.setItem(key, String(used + 1));
-  return true;
-}
-
 function setSimulationStep(step) {
   stepIndicators.forEach((item) => item.classList.toggle("is-active", item.dataset.stepIndicator === step));
 }
@@ -189,8 +174,10 @@ function showSimulationError(message) {
   simulationError.classList.remove("hidden");
 }
 function setInputStep(step, { focus = true } = {}) {
-  capturePanel?.classList.toggle("step-hidden", step !== "capture");
-  conditionsPanel?.classList.toggle("step-hidden", step === "capture");
+  // Keep the selected/scanned photo visible while the user enters preferences.
+  // Only the result step replaces the input workspace entirely.
+  capturePanel?.classList.toggle("step-hidden", step === "result");
+  conditionsPanel?.classList.toggle("step-hidden", step === "capture" || step === "result");
   setSimulationStep(step);
   if (!focus) return;
   const heading = document.getElementById(step === "capture" ? "capture-title" : "input-title");
@@ -1177,7 +1164,7 @@ simulateButton.addEventListener("click", async () => {
   const planType = window.PlanPolicy?.currentPlanType?.() || "free";
   const plan = window.PlanPolicy?.getPlanPolicy?.(planType);
   const usage = window.PlanPolicy?.getUsage?.(planType);
-  if (plan && usage && usage.simulations >= plan.simulationLimit) {
+  if (plan && usage && usage.simulations >= plan.simulationLimit && usage.bonusSimulations <= 0) {
     showSimulationError(`今月のシミュレーション回数（${plan.simulationLimit}回）を使い切りました。プラン変更または回数追加をご利用ください。`);
     return;
   }
@@ -1193,8 +1180,6 @@ simulateButton.addEventListener("click", async () => {
     }
     const requestText = requestValidation.sanitized;
 
-    reserveFreeSimulation();
-
     if (!selectedImageData) {
       showSimulationError("顔画像を選択するか、カメラで撮影してください。");
       return;
@@ -1206,7 +1191,9 @@ simulateButton.addEventListener("click", async () => {
       return;
     }
 
-    window.PlanPolicy?.consumeSimulation?.(planType);
+    if (window.PlanPolicy && !window.PlanPolicy.consumeSimulation(planType)) {
+      throw new Error(`今月のシミュレーション回数（${plan.simulationLimit}回）を使い切りました。プラン変更または回数追加をご利用ください。`);
+    }
     latestResult = createSimulationResult(requestText);
     setSimulationStep("result");
     setSimulationStatus("顔画像を解析しています…");

@@ -12,8 +12,8 @@ function setup(){
   });}return nodes.get(id);
  };
  const indicators=['capture','conditions','result'].map(step=>{const n=node('indicator-'+step);n.dataset.stepIndicator=step;return n;});
- const window={AppAuth:{uid:'test-user'},AccountData:{init(){}},addEventListener:(key,fn)=>events[key]=fn,requestAnimationFrame:fn=>fn()};
- const context=vm.createContext({window,document:{getElementById:node,querySelector:s=>node(s.slice(1)),querySelectorAll:s=>s==='[data-step-indicator]'?indicators:[],body:node('body')},console,setTimeout:()=>1,clearTimeout(){},setInterval:()=>1,clearInterval(){}});
+ const window={AppAuth:{uid:'test-user'},AccountData:{init(){}},addEventListener:(key,fn)=>events[key]=fn,requestAnimationFrame:fn=>fn(),setTimeout};
+ const context=vm.createContext({window,document:{getElementById:node,querySelector:s=>node(s.slice(1)),querySelectorAll:s=>s==='[data-step-indicator]'?indicators:[],body:node('body')},console,Audio:function(){return {play(){return Promise.resolve();},pause(){},currentTime:0,addEventListener(){}}},setTimeout:()=>1,clearTimeout(){},setInterval:()=>1,clearInterval(){}});
  vm.runInContext(fs.readFileSync('script.js','utf8'),context);
  return {node,events,context,calls};
 }
@@ -29,7 +29,7 @@ test('image, conditions, back and simulation execution remain connected',async()
  app.node('request-text').value='自然な目元';app.node('gender-select').value='female';
  app.node('to-conditions-button').listeners.click();
  assert.equal(app.node('conditions-panel').classList.contains('step-hidden'),false);
- assert.equal(app.node('capture-panel').classList.contains('step-hidden'),true);
+ assert.equal(app.node('capture-panel').classList.contains('step-hidden'),false);
  assert.equal(app.node('indicator-conditions').classList.contains('is-active'),true);
  app.node('back-to-capture-button').listeners.click();
  assert.equal(app.node('capture-panel').classList.contains('step-hidden'),false);
