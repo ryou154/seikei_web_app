@@ -1175,19 +1175,24 @@ stopCameraButton.addEventListener("click", () => stopCamera());
 
 simulateButton.addEventListener("click", async () => {
   if (simulateButton.disabled) return;
+  try { await window.PlanPolicy?.initialize?.(); }
+  catch (error) { showSimulationError(error.message || "プランを確認できませんでした。"); return; }
   const planType = window.PlanPolicy?.currentPlanType?.() || "free";
   const plan = window.PlanPolicy?.getPlanPolicy?.(planType);
-  const usage = window.PlanPolicy?.getUsage?.(planType);
-  if (plan && usage && usage.simulations >= plan.simulationLimit && usage.bonusSimulations <= 0) {
-    showSimulationError(`今月のシミュレーション回数（${plan.simulationLimit}回）を使い切りました。プラン変更または回数追加をご利用ください。`);
+  let usageSnapshot;
+  try { usageSnapshot = await window.PlanPolicy?.getServerUsage?.(); }
+  catch (error) { showSimulationError(error.message || "利用回数を確認できませんでした。再読み込みしてください。"); return; }
+  const usage = usageSnapshot?.usage;
+  if (plan && usageSnapshot && Number(usage?.simulations || 0) >= Number(usageSnapshot.limit || plan.simulationLimit) && !(window.PlanPolicy?.isPaidPlan?.(planType) && Number(usage?.bonusSimulations || 0) > 0)) {
+    showSimulationError(`現在のプランのシミュレーション回数（${plan.simulationLimit}回）を使い切りました。プラン変更または回数追加をご利用ください。`);
     return;
   }
   simulateButton.disabled = true;
-  let simulationConsumed = false;
-  let simulationConsumptionKind = "simulation";
   const originalLabel = simulateButton.textContent;
   simulateButton.textContent = "シミュレーション準備中…";
   setSimulationStatus("入力内容を確認しています…");
+  let operationId = null;
+  let usagePeriod = null;
   try {
     const requestValidation = window.InputGuard?.validateAestheticRequest(requestTextInput.value)
       || { ok: true, sanitized: requestTextInput.value.trim() };
@@ -1207,24 +1212,19 @@ simulateButton.addEventListener("click", async () => {
       return;
     }
 
-    const usageBeforeConsume = window.PlanPolicy?.getUsage?.(planType);
-    if (window.PlanPolicy && !window.PlanPolicy.consumeSimulation(planType)) {
-      throw new Error(`今月のシミュレーション回数（${plan.simulationLimit}回）を使い切りました。プラン変更または回数追加をご利用ください。`);
-    }
-    simulationConsumptionKind = usageBeforeConsume && usageBeforeConsume.simulations >= plan.simulationLimit ? "bonus" : "simulation";
-    simulationConsumed = true;
-    latestResult = createSimulationResult(requestText);
+    operationId = globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2, 18)}`;
+    const consumed = await window.PlanPolicy?.consumeServerSimulation?.(operationId);
+    usagePeriod = consumed?.period || null;
+    latestResult = createSimulationResult(requestText, planType);
     setSimulationStep("result");
     setSimulationStatus("顔画像を解析しています…");
     // Move to the result area immediately so progress is visible whether the
     // user started from above or below it.
     scrollToSimulationResult(resultPanel);
     await renderResult(latestResult);
+    if (latestResult.generationStatus === "fallback") await window.PlanPolicy?.refundServerSimulation?.(operationId, usagePeriod);
   } catch (error) {
-    if (simulationConsumed) {
-      window.PlanPolicy?.refundSimulation?.(planType, simulationConsumptionKind);
-      simulationConsumed = false;
-    }
+    if (operationId && usagePeriod) { try { await window.PlanPolicy?.refundServerSimulation?.(operationId, usagePeriod); } catch {} }
     console.error("Simulation failed", error, {
       name: error?.name,
       message: error?.message,
