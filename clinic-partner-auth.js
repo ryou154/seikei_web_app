@@ -222,8 +222,6 @@ $("partner-register-form")?.addEventListener("submit", async (event) => {
         form.elements.email.value.trim(),
         provisional,
       );
-      $("issued-temporary-password").value = provisional;
-      $("temporary-password-panel").hidden = false;
     }
     const user = auth().currentUser;
     sessionStorage.setItem(
@@ -254,11 +252,6 @@ $("partner-register-form")?.addEventListener("submit", async (event) => {
   } finally {
     submit.disabled = false;
   }
-});
-window.addEventListener("pagehide", () => {
-  if ($("issued-temporary-password")) $("issued-temporary-password").value = "";
-  if ($("temporary-password-panel"))
-    $("temporary-password-panel").hidden = true;
 });
 $("send-verification").addEventListener("click", async () => {
   try {
