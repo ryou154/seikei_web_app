@@ -6,7 +6,7 @@ const path = require("node:path");
 const { Firestore } = require("@google-cloud/firestore");
 const { BigQuery } = require("@google-cloud/bigquery");
 const { authorize } = require("./auth-server");
-const { createStore, createAccountHandler, effectivePlanType } = require("./account-store");
+const { createStore, createAccountHandler } = require("./account-store");
 const { createImageService } = require("./image-store");
 const { createAccountDeleteHandler } = require("./account-delete");
 const { createClinicStore, createClinicHandler } = require("./clinic-store");
@@ -15,7 +15,6 @@ const { createAdminUsersHandler } = require("./admin-users");
 const { INQUIRY_CATEGORIES, createInquiryStore, clean, normalizeCategory } = require("./inquiry-store");
 const { BillingUsageError, createBillingUsageService } = require("./billing-usage");
 const { getPlanPolicy, canUseChat } = require("./plan-policy");
-const { completeImageInteraction } = require("./gemini-interactions");
 const { createPlanAdminHandler } = require("./admin-plan-store");
 const firebaseConfig = require("./firebase-config");
 const firestore = new Firestore({ projectId: process.env.FIREBASE_PROJECT_ID || firebaseConfig.projectId, databaseId: "(default)" });
@@ -42,6 +41,9 @@ const handlePlanAdmin = createPlanAdminHandler({ firestore, authenticate: (reque
 const port = Number(process.env.PORT || 3000);
 const apiKey = process.env.GEMINI_API_KEY;
 const root = __dirname;
+const GEMINI_VIEW_DIRECTIONS = new Set(["front", "left45", "right45", "left90", "right90", "up", "down"]);
+const DIRECTIONAL_PLAN_TYPES = new Set(["trial", "monthly", "annual"]);
+const GEMINI_IMAGE_MIME_TYPES = new Set(["image/png", "image/jpeg", "image/webp"]);
 const mimeTypes = {
   ".html": "text/html; charset=utf-8",
   ".css": "text/css; charset=utf-8",
@@ -175,9 +177,8 @@ const server = http.createServer(async (request, response) => {
       return;
     }
     if (request.method === "POST" && request.url === "/api/gemini-chat") {
-      const identity = await authorize(request);
-      const planType = effectivePlanType(await accountDatabase.plan(identity.uid));
-      await handleGeminiChat(request, response, planType);
+      const auth = await authorize(request);
+      await handleGeminiChat(request, response, auth);
       return;
     }
 
@@ -205,19 +206,49 @@ async function handleGeminiEdit(request, response) {
   }
 
   const body = await readJsonBody(request);
+  const planType = request.headers["x-meylon-plan"] || "free";
+  const viewDirection = body.viewDirection || "front";
+  if (!new Set(["free", ...DIRECTIONAL_PLAN_TYPES]).has(planType)) {
+    sendJson(response, 400, { error: "プラン情報を確認できません。" });
+    return;
+  }
+  if (!GEMINI_VIEW_DIRECTIONS.has(viewDirection)) {
+    sendJson(response, 400, { error: "生成方向を確認してください。" });
+    return;
+  }
+  if (planType === "free" && viewDirection !== "front") {
+    sendJson(response, 403, { error: "無料プランでは正面画像のみ生成できます。" });
+    return;
+  }
   const image = parseDataUrl(body.image);
-  const scanReferences = Array.isArray(body.scanReferences)
-    ? body.scanReferences.slice(0, 61).map((reference) => ({
-      direction: clean(reference?.direction, 20),
-      image: parseDataUrl(reference?.image)
-    })).filter((reference) => reference.image)
-    : [];
+  const references = Array.isArray(body.scanReferences) ? body.scanReferences : [];
+  if (references.length > GEMINI_VIEW_DIRECTIONS.size) {
+    sendJson(response, 400, { error: "参照画像は7方向まで指定できます。" });
+    return;
+  }
+  const scanReferences = [];
+  const seenDirections = new Set();
+  for (const reference of references) {
+    const direction = typeof reference?.direction === "string" ? reference.direction.trim() : "";
+    if (!GEMINI_VIEW_DIRECTIONS.has(direction) || seenDirections.has(direction)) {
+      sendJson(response, 400, { error: "参照画像の方向が正しくないか、同じ方向が重複しています。" });
+      return;
+    }
+    try {
+      scanReferences.push({ direction, image: parseDataUrl(reference.image) });
+    } catch {
+      sendJson(response, 400, { error: "参照画像の形式が正しくありません。PNG・JPEG・WebPを使用してください。" });
+      return;
+    }
+    seenDirections.add(direction);
+  }
   const prompt = buildGeminiPrompt(body);
   const retryPrompt = buildGeminiPrompt(body, { compact: true });
   const aspectRatio = normalizeAspectRatio(body.aspectRatio);
   const attempts = [
     { model: "gemini-3.1-flash-image", prompt },
-    { model: "gemini-3.1-flash-image", prompt: retryPrompt }
+    { model: "gemini-3.1-flash-image", prompt: retryPrompt },
+    { model: "gemini-2.5-flash-image", prompt: retryPrompt }
   ];
   const errors = [];
 
@@ -251,7 +282,22 @@ async function handleGeminiEdit(request, response) {
   });
 }
 
-async function handleGeminiChat(request, response, planType = "free") {
+async function consumeServerChat(uid, planType) {
+  if (planType === "annual") return true;
+  if (planType !== "trial" && planType !== "monthly") return false;
+  const month = new Date().toISOString().slice(0, 7);
+  const usageRef = firestore.collection("chatUsage").doc(`${uid}_${planType}_${month}`);
+  return firestore.runTransaction(async (transaction) => {
+    const snapshot = await transaction.get(usageRef);
+    const used = Number(snapshot.exists ? snapshot.data()?.count : 0) || 0;
+    if (used >= 5) return false;
+    transaction.set(usageRef, { uid, planType, month, count: used + 1, updatedAt: new Date() }, { merge: true });
+    return true;
+  });
+}
+
+async function handleGeminiChat(request, response, auth) {
+  const planType = request.headers["x-meylon-plan"] || "free";
   if (!canUseChat(planType, 0)) return sendJson(response, 403, { error: "チャット相談は有料プランまたは無料トライアルで利用できます。" });
   if (!apiKey) return sendJson(response, 500, { error: "GEMINI_API_KEY が設定されていません。" });
   const body = await readJsonBody(request);
@@ -259,6 +305,15 @@ async function handleGeminiChat(request, response, planType = "free") {
   if (!messages.length || messages.some((item) => typeof item?.text !== "string" || item.text.trim().length > 2000)) {
     return sendJson(response, 400, { error: "相談内容を確認してください。" });
   }
+  let attachedImage = null;
+  if (body.image) {
+    try {
+      attachedImage = parseDataUrl(body.image);
+    } catch {
+      return sendJson(response, 400, { error: "添付画像の形式が正しくありません。PNG・JPEG・WebPを使用してください。" });
+    }
+  }
+  if (!await consumeServerChat(auth.uid, planType)) return sendJson(response, 429, { error: "今月のチャット相談回数（5回）を使い切りました。" });
   const prompt = [
     "あなたは美容医療・美容整形に関する情報整理を支援するチャットボットです。",
     "診断、治療の断定、効果の保証、緊急時の判断は行わず、医師への相談を促してください。",
@@ -266,13 +321,16 @@ async function handleGeminiChat(request, response, planType = "free") {
     "ユーザーが施術を希望しても、このチャットだけでシミュレーションを実行せず、必要なら候補を提示して確認を求めてください。",
     `会話:\n${messages.map((item) => `${item.role === "user" ? "ユーザー" : "アシスタント"}: ${item.text.trim()}`).join("\n")}`
   ].join("\n");
+  const geminiInput = attachedImage
+    ? [{ type: "text", text: `${prompt}\n添付された顔画像も確認し、画像から読み取れる範囲の一般的な情報として回答してください。` }, { type: "image", mime_type: attachedImage.mimeType, data: attachedImage.base64 }]
+    : prompt;
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), 45000);
   try {
     const result = await fetch("https://generativelanguage.googleapis.com/v1beta/interactions", {
       method: "POST",
       headers: { "x-goog-api-key": apiKey, "Content-Type": "application/json" },
-      body: JSON.stringify({ model: "gemini-3.8-flash", input: prompt }),
+      body: JSON.stringify({ model: "gemini-3.8-flash", input: geminiInput }),
       signal: controller.signal
     });
     const data = await result.json().catch(() => ({}));
@@ -299,7 +357,7 @@ async function handleGeminiChat(request, response, planType = "free") {
 
 async function requestGeminiImage({ model, prompt, image, referenceImages = [], aspectRatio }) {
   const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 110000);
+  const timeoutId = setTimeout(() => controller.abort(), 160000);
 
   try {
     const geminiResponse = await fetch(
@@ -332,7 +390,7 @@ async function requestGeminiImage({ model, prompt, image, referenceImages = [], 
       }
     );
 
-    let data = await geminiResponse.json().catch(() => ({}));
+    const data = await geminiResponse.json().catch(() => ({}));
 
     if (!geminiResponse.ok) {
       return {
@@ -344,8 +402,6 @@ async function requestGeminiImage({ model, prompt, image, referenceImages = [], 
         }
       };
     }
-
-    data = await completeImageInteraction(data, { apiKey, signal: controller.signal });
 
     const outputImage = extractGeminiImage(data);
 
@@ -368,15 +424,12 @@ async function requestGeminiImage({ model, prompt, image, referenceImages = [], 
         status: 504,
         error: {
           status: 504,
-          message: "Gemini画像生成が110秒以内に完了しませんでした。少し時間を置いて再実行してください。"
+          message: "Gemini画像生成が約5分以内に完了しませんでした。画像を小さくするか、少し時間を置いて再実行してください。"
         }
       };
     }
-    return {
-      ok: false,
-      status: error.status || 502,
-      error: { status: error.status || 502, message: error.message || "Gemini画像生成に失敗しました。" }
-    };
+
+    throw error;
   } finally {
     clearTimeout(timeoutId);
   }
@@ -472,10 +525,6 @@ function buildGeminiPrompt(body, options = {}) {
     down: "View direction: keep the same person and turn the face slightly downward, showing a natural downward-looking view."
   };
   const viewDirectionGuide = viewDirectionGuides[body.viewDirection] || viewDirectionGuides.front;
-  const referenceDirections = [...new Set((body.scanReferences || []).map((item) => clean(item?.direction, 20)).filter(Boolean))];
-  const referenceGuide = referenceDirections.length
-    ? `The following reference images are in this exact order: ${referenceDirections.join(", ")}. Use only the image labeled ${body.viewDirection || "front"} to match the requested pose; use front only to preserve identity.`
-    : "No directional scan reference images are available; use the canonical image for pose and identity.";
   const detailInstructions = {
     "shorten-face": "make the face look slightly shorter vertically while keeping natural facial proportions",
     "slim-cheeks": "make the cheeks look subtly slimmer",
@@ -544,8 +593,7 @@ function buildGeminiPrompt(body, options = {}) {
     "This is a non-medical aesthetic visualization for a school demo, not a diagnosis or treatment recommendation.",
     genderGuide,
     "Keep the same person and realistic identity. Preserve the original camera distance, crop, framing, head size, hairstyle, clothes, lighting, and visible background. Keep the full head, hair, chin, neck, and the same amount of shoulders visible. For a directional view, change only the head direction requested below while keeping the framing consistent. Never zoom in, crop closer, enlarge the face, or cut off any part that was visible in the input.",
-    "The first uploaded image is the canonical generated front After image. Preserve its identity, hairstyle, skin tone, facial proportions, and every requested aesthetic change exactly; do not redesign the face for another view. Following reference images are the user's own scan and are only pose/shape references; never copy their Before appearance over the canonical After image.",
-    referenceGuide,
+    "The first uploaded image is the canonical generated front After image. Preserve its identity, hairstyle, skin tone, facial proportions, and every requested aesthetic change exactly; do not redesign the face for another view. Any following reference images are the user's silent multi-angle scan and must be used only to estimate the same person's head direction, visible contour, nose projection, lips, jawline, and proportions. Never copy their Before appearance over the canonical After image and never change the person.",
     viewDirectionGuide,
     "Preserve natural human anatomy and realistic skin texture.",
     "Make the result look like a realistic photograph: preserve visible depth in the nose bridge and tip, eyelids, brow ridge, cheekbones, lips, chin, and jawline. Use natural directional light, soft occlusion, and gentle cast shadows so the face reads as volumetric rather than a flat 2D overlay. Do not use an illustration, cartoon, plastic, or mannequin look.",
@@ -675,8 +723,12 @@ function parseDataUrl(dataUrl) {
     throw new Error("画像データが正しくありません。");
   }
 
+  const mimeType = match[1].toLowerCase();
+  if (!GEMINI_IMAGE_MIME_TYPES.has(mimeType)) {
+    throw new Error("PNG・JPEG・WebP形式の画像を使用してください。");
+  }
   return {
-    mimeType: match[1],
+    mimeType,
     base64: match[2]
   };
 }

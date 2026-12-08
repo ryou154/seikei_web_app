@@ -112,6 +112,7 @@ const clinicPriorityInput = document.getElementById("clinic-priority");
 const priorityInput = document.getElementById("priority");
 const simulateButton = document.getElementById("simulate-button");
 const simulationStatus = document.getElementById("simulation-status");
+const simulationProgress = document.getElementById("simulation-progress");
 const simulationError = document.getElementById("simulation-error");
 const capturePanel = document.querySelector(".capture-panel");
 const conditionsPanel = document.querySelector(".conditions-panel");
@@ -151,10 +152,14 @@ let privacyGeneration = 0;
 let cropperInstance = null;
 openCropButton.hidden = true;
 
-function isPaidPlan() {
-  return window.PlanPolicy?.isPaidPlan?.(window.PlanPolicy.currentPlanType()) || false;
+function currentPlanName() {
+  try { return localStorage.getItem("seikei-selected-plan") || "無料プラン"; } catch { return "無料プラン"; }
 }
-
+function isPaidPlan() {
+  const planType = window.PlanPolicy?.currentPlanType?.();
+  if (planType) return ["trial", "monthly", "annual"].includes(planType);
+  return ["スタンダード", "プレミアム", "月額プラン", "年額プラン", "無料トライアル"].includes(currentPlanName());
+}
 function setSimulationStep(step) {
   stepIndicators.forEach((item) => item.classList.toggle("is-active", item.dataset.stepIndicator === step));
 }
@@ -163,6 +168,19 @@ function setSimulationStatus(message) {
   if (simulationStatus) simulationStatus.textContent = message || "";
   simulationError?.classList.add("hidden");
 }
+function setSimulationProgress(completed, total = 7) {
+  const safeCompleted = Math.max(0, Math.min(total, completed));
+  const percentage = Math.round((safeCompleted / total) * 100);
+  const text = safeCompleted >= total ? "" : `${percentage}%生成中（${safeCompleted}/${total}方向）`;
+  if (simulationProgress) {
+    simulationProgress.hidden = safeCompleted >= total;
+    simulationProgress.textContent = text;
+  }
+  document.querySelectorAll(".after-generation-progress").forEach((element) => {
+    element.hidden = safeCompleted >= total;
+    element.textContent = text;
+  });
+}
 
 function showSimulationError(message) {
   if (!simulationError) return;
@@ -170,8 +188,10 @@ function showSimulationError(message) {
   simulationError.classList.remove("hidden");
 }
 function setInputStep(step, { focus = true } = {}) {
-  capturePanel?.classList.toggle("step-hidden", step !== "capture");
-  conditionsPanel?.classList.toggle("step-hidden", step === "capture");
+  // Keep the selected/scanned photo visible while the user enters preferences.
+  // Only the result step replaces the input workspace entirely.
+  capturePanel?.classList.toggle("step-hidden", step === "result");
+  conditionsPanel?.classList.toggle("step-hidden", step === "capture" || step === "result");
   setSimulationStep(step);
   if (!focus) return;
   const heading = document.getElementById(step === "capture" ? "capture-title" : "input-title");
@@ -1155,13 +1175,15 @@ stopCameraButton.addEventListener("click", () => stopCamera());
 
 simulateButton.addEventListener("click", async () => {
   if (simulateButton.disabled) return;
-  // The account plan is loaded asynchronously after authentication. Wait for
-  // it before snapshotting entitlements into this simulation result.
-  await window.PlanPolicy?.initialize?.();
+  try { await window.PlanPolicy?.initialize?.(); }
+  catch (error) { showSimulationError(error.message || "プランを確認できませんでした。"); return; }
   const planType = window.PlanPolicy?.currentPlanType?.() || "free";
   const plan = window.PlanPolicy?.getPlanPolicy?.(planType);
-  const usage = window.PlanPolicy?.getUsage?.(planType);
-  if (plan && !window.PlanPolicy?.canConsumeSimulation?.(planType)) {
+  let usageSnapshot;
+  try { usageSnapshot = await window.PlanPolicy?.getServerUsage?.(); }
+  catch (error) { showSimulationError(error.message || "利用回数を確認できませんでした。再読み込みしてください。"); return; }
+  const usage = usageSnapshot?.usage;
+  if (plan && usageSnapshot && Number(usage?.simulations || 0) >= Number(usageSnapshot.limit || plan.simulationLimit) && !(window.PlanPolicy?.isPaidPlan?.(planType) && Number(usage?.bonusSimulations || 0) > 0)) {
     showSimulationError(`現在のプランのシミュレーション回数（${plan.simulationLimit}回）を使い切りました。プラン変更または回数追加をご利用ください。`);
     return;
   }
@@ -1169,25 +1191,15 @@ simulateButton.addEventListener("click", async () => {
   const originalLabel = simulateButton.textContent;
   simulateButton.textContent = "シミュレーション準備中…";
   setSimulationStatus("入力内容を確認しています…");
+  let operationId = null;
+  let usagePeriod = null;
   try {
-    const selectedDetailText = [...document.querySelectorAll('input[name="detail-option"]:checked')]
-      .map((input) => input.closest("label")?.textContent?.trim() || input.value)
-      .join("、");
-    const selectedIdealText = [styleSelect, eyeSelect, noseSelect, faceSelect, mouthSelect, foreheadSelect]
-      .map((select) => select?.selectedOptions?.[0])
-      .filter((option) => option && option.value && option.value !== "none")
-      .map((option) => option.textContent.trim())
-      .join("、");
-    const rawRequest = [requestTextInput.value.trim(), selectedIdealText, selectedDetailText].filter(Boolean).join("、");
-    const hasStructuredRequest = Boolean(selectedIdealText || selectedDetailText);
-    const requestValidation = hasStructuredRequest
-      ? { ok: true, sanitized: rawRequest }
-      : window.InputGuard?.validateAestheticRequest(rawRequest)
-        || { ok: true, sanitized: rawRequest };
+    const requestValidation = window.InputGuard?.validateAestheticRequest(requestTextInput.value)
+      || { ok: true, sanitized: requestTextInput.value.trim() };
     if (!requestValidation.ok) {
       throw new Error(requestValidation.message);
     }
-    const requestText = requestValidation.sanitized || selectedDetailText;
+    const requestText = requestValidation.sanitized;
 
     if (!selectedImageData) {
       showSimulationError("顔画像を選択するか、カメラで撮影してください。");
@@ -1200,10 +1212,9 @@ simulateButton.addEventListener("click", async () => {
       return;
     }
 
-    if (typeof window.PlanPolicy?.consumeSimulation === "function" && !window.PlanPolicy.consumeSimulation(planType)) {
-      showSimulationError("シミュレーション回数を確認できませんでした。画面を再読み込みしてください。");
-      return;
-    }
+    operationId = globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2, 18)}`;
+    const consumed = await window.PlanPolicy?.consumeServerSimulation?.(operationId);
+    usagePeriod = consumed?.period || null;
     latestResult = createSimulationResult(requestText, planType);
     setSimulationStep("result");
     setSimulationStatus("顔画像を解析しています…");
@@ -1211,7 +1222,9 @@ simulateButton.addEventListener("click", async () => {
     // user started from above or below it.
     scrollToSimulationResult(resultPanel);
     await renderResult(latestResult);
+    if (latestResult.generationStatus === "fallback") await window.PlanPolicy?.refundServerSimulation?.(operationId, usagePeriod);
   } catch (error) {
+    if (operationId && usagePeriod) { try { await window.PlanPolicy?.refundServerSimulation?.(operationId, usagePeriod); } catch {} }
     console.error("Simulation failed", error, {
       name: error?.name,
       message: error?.message,
@@ -1372,7 +1385,7 @@ function readProfile() {
   };
 }
 
-function createSimulationResult(requestText, planType = window.PlanPolicy?.currentPlanType?.() || "free") {
+function createSimulationResult(requestText) {
   const profile = readProfile();
   const designLabels = createDesignLabels(profile);
   const keywords = buildKeywords(requestText, profile, designLabels);
@@ -1390,7 +1403,6 @@ function createSimulationResult(requestText, planType = window.PlanPolicy?.curre
 
   return {
     requestText,
-    planType,
     profile,
     designLabels,
     category: designLabels.style,
@@ -1544,11 +1556,12 @@ async function renderResult(result) {
   resultContent.classList.remove("hidden");
   setSimulationStep("result");
   setSimulationStatus("顔の特徴を解析しています…");
+  setSimulationProgress(0);
   saveButton.disabled = true;
 
   result.beforeImage = selectedImageData;
   beforeImage.innerHTML = `<img src="${selectedImageData}" alt="シミュレーション前の画像">`;
-  afterImage.innerHTML = `<div class="loading-state">After画像を生成しています...</div>`;
+  afterImage.innerHTML = '<div class="loading-state">After画像を生成しています...<span class="after-generation-progress" role="status" aria-live="polite"></span></div>';
   result.faceAnalysis = await analyzeSelectedFace();
   const inputValidation = window.InputGuard?.validateFaceInput(result.faceAnalysis);
   if (inputValidation && !inputValidation.ok) throw new Error(inputValidation.message);
@@ -1560,6 +1573,7 @@ async function renderResult(result) {
 
   try {
     setSimulationStatus("After画像を生成しています…");
+    setSimulationProgress(0);
     let generatedImage;
     if (result.profile.imageEngine === "gemini") {
       const generated = await createGeminiAfterImage(result);
@@ -1573,8 +1587,10 @@ async function renderResult(result) {
     }
     if (!stillCurrent()) return;
     result.afterImage = generatedImage;
+    setSimulationStatus("全方向のAfter画像を生成しています…");
+    const generatedViews = await generateDirectionalAfterImages(result, generatedImage, setSimulationProgress);
+    if (!stillCurrent()) return;
     setSimulationStatus("正面のAfter画像を表示しています…");
-    const generatedViews = { front: generatedImage, generationErrors: {}, pending: new Set() };
     renderDirectionalAfterViewer(afterImage, generatedImage, result, generatedViews);
     renderDirectionalBeforeViewer(beforeImage, result);
     result.afterFaceAnalysis = await analyzeFaceImage(generatedImage);
@@ -1585,9 +1601,8 @@ async function renderResult(result) {
       result.faceAnalysis,
       result.afterFaceAnalysis
     );
-    setSimulationStatus(getResultDirections(result).length > 1
-      ? "正面の生成が完了しました。他の方向はボタンを押して生成できます。"
-      : "シミュレーションが完了しました。");
+    setSimulationStatus("シミュレーションが完了しました。");
+    setSimulationProgress(7);
   } catch (error) {
     if (!stillCurrent()) return;
     console.error(error);
@@ -1655,29 +1670,44 @@ async function renderResult(result) {
   scrollToSimulationResult(comparisonPanel || beforeImage || resultPanel, "start");
 }
 
-function getResultDirections(result) {
-  const planType = window.PlanPolicy?.currentPlanType?.() || "free";
-  return window.PlanPolicy?.getPlanPolicy?.(planType)?.directions || ["front"];
-}
+async function generateDirectionalAfterImages(result, frontImage, onProgress = () => {}) {
+  const directions = ["front", "left45", "right45", "left90", "right90", "up", "down"];
+  const generated = { front: frontImage };
+  let completed = 1;
+  onProgress(completed, directions.length);
+  if (result.profile.imageEngine !== "gemini") {
+    onProgress(directions.length, directions.length);
+    return generated;
+  }
 
-async function createDirectionalAfterImage(result, frontImage, direction) {
-  const scanViews = result.faceAnalysis?.scan?.views || {};
-  const directionViews = Object.fromEntries(
-    ["front", direction].filter((key) => scanViews[key]).map((key) => [key, scanViews[key]])
-  );
-  const directionResult = {
-    ...result,
-    faceAnalysis: {
-      ...result.faceAnalysis,
-      scan: { ...result.faceAnalysis?.scan, views: directionViews }
+  const entries = [];
+  for (const direction of directions.slice(1)) {
+    try {
+      const directionalResult = await createGeminiAfterImage(result, frontImage, direction);
+      entries.push([direction, directionalResult.image]);
+    } catch (error) {
+      console.error(`Directional simulation failed (${direction})`, error);
+      // Avoid losing a side view because several large Gemini requests were
+      // sent at once. Retry once after the previous request has settled.
+      try {
+        await new Promise((resolve) => setTimeout(resolve, 500));
+        const retryResult = await createGeminiAfterImage(result, frontImage, direction);
+        entries.push([direction, retryResult.image]);
+      } catch (retryError) {
+        console.error(`Directional simulation retry failed (${direction})`, retryError);
+        entries.push([direction, null]);
+      }
     }
-  };
-  return createGeminiAfterImage(directionResult, frontImage, direction);
+    completed += 1;
+    onProgress(completed, directions.length);
+  }
+  entries.forEach(([direction, image]) => {
+    if (image) generated[direction] = image;
+  });
+  return generated;
 }
 
 function renderDirectionalAfterViewer(container, frontImage, result, generated = { front: frontImage }) {
-  generated.generationErrors ||= {};
-  generated.pending ||= new Set();
   const views = result.faceAnalysis?.scan?.views || {};
   const labels = { front: "正面", left45: "左45°", right45: "右45°", left90: "左真横", right90: "右真横", up: "上", down: "下" };
   const scanKeys = { front: ["front"], left45: ["left45"], right45: ["right45"], left90: ["left90"], right90: ["right90"], up: ["up"], down: ["down"] };
@@ -1697,30 +1727,15 @@ function renderDirectionalAfterViewer(container, frontImage, result, generated =
         </div>
       </div>
     </div>`;
-  const directions = getResultDirections(result);
-  if (directions.length < 2) {
+  if (!isPaidPlan()) {
     container.querySelector(".directional-after-controls")?.remove();
     container.querySelector(".directional-after-status").textContent = "無料プラン：正面のAfter画像";
-  } else {
-    const allowedDirections = new Set(directions);
-    container.querySelectorAll(".directional-after-tab").forEach((tab) => {
-      if (!allowedDirections.has(tab.dataset.direction)) tab.remove();
-    });
   }
 
   const image = container.querySelector(".directional-after-image");
   const status = container.querySelector(".directional-after-status");
   const tabs = container.querySelectorAll(".directional-after-tab");
-  let summary;
-  if (directions.length > 1) {
-    summary = document.createElement("p");
-    summary.className = "directional-generation-summary";
-    summary.setAttribute("role", "status");
-    summary.textContent = "正面を生成しました。他の方向はボタンを押すと生成されます。";
-    container.querySelector(".directional-after-viewer")?.append(summary);
-  }
   tabs.forEach((tab) => tab.addEventListener("click", async () => {
-    if (generated.pending.size) return;
     const direction = tab.dataset.direction;
     tabs.forEach((item) => {
       const active = item === tab;
@@ -1737,36 +1752,8 @@ function renderDirectionalAfterViewer(container, frontImage, result, generated =
     const scanImage = scanKeys[direction]?.map((key) => views[key]?.imageData).find(Boolean) || views.front?.imageData;
     image.src = scanImage;
     image.alt = `${labels[direction]}のスキャン画像`;
+    status.textContent = `${labels[direction]}の生成に失敗したためスキャン画像を表示しています`;
     document.dispatchEvent(new CustomEvent("after-direction-change", { detail: { direction } }));
-    if (generated.pending.has(direction)) return;
-    if (result.profile.imageEngine !== "gemini") {
-      status.textContent = "この生成方法では方向別のAfter画像を生成できません。";
-      return;
-    }
-
-    generated.pending.add(direction);
-    tabs.forEach((item) => { item.disabled = true; });
-    status.textContent = `${labels[direction]}のAfter画像を生成しています…`;
-    if (summary) summary.textContent = `${labels[direction]}を生成中です。しばらくお待ちください。`;
-    try {
-      const directionalResult = await createDirectionalAfterImage(result, frontImage, direction);
-      generated[direction] = directionalResult.image;
-      delete generated.generationErrors[direction];
-      if (tab.classList.contains("is-active")) {
-        image.src = directionalResult.image;
-        image.alt = `シミュレーション後の${labels[direction]}画像`;
-        status.textContent = `${labels[direction]}のAfter画像`;
-      }
-      const generatedCount = directions.filter((item) => Boolean(generated[item])).length;
-      if (summary) summary.textContent = `${generatedCount}/${directions.length}方向のAfter画像を生成しました。未生成の方向はボタンから生成できます。`;
-    } catch (error) {
-      generated.generationErrors[direction] = error?.message || "画像生成に失敗しました。";
-      status.textContent = `${labels[direction]}の生成に失敗しました。もう一度ボタンを押すと再試行できます。`;
-      if (summary) summary.textContent = `${labels[direction]}の生成に失敗しました。ボタンから再試行できます。`;
-    } finally {
-      generated.pending.delete(direction);
-      tabs.forEach((item) => { item.disabled = false; });
-    }
   }));
 }
 
@@ -1989,12 +1976,10 @@ async function createGeminiAfterImage(result, sourceImage = selectedImageData, v
 
   const preparedImage = await resizeImageForGemini(sourceImage);
   const scanViews = result.faceAnalysis?.scan?.views || {};
-  const referenceViews = viewDirection === "front"
-    ? Object.entries(scanViews)
-    : ["front", viewDirection].filter((direction) => scanViews[direction]).map((direction) => [direction, scanViews[direction]]);
-  const scanReferenceEntries = referenceViews
-    .filter(([, view]) => view?.imageData)
-    .map(([direction, view]) => ({ direction, imageData: view.imageData }));
+  const scanReferenceEntries = Object.entries(scanViews).flatMap(([direction, view]) => {
+    const imageData = view?.imageData || view?.burstFrames?.find((frame) => frame?.imageData)?.imageData;
+    return imageData ? [{ direction, imageData }] : [];
+  }).slice(0, 7);
   const scanReferences = (await Promise.all(scanReferenceEntries.map(async ({ direction, imageData }) => {
     const prepared = await resizeImageForGemini(imageData);
     return { direction, image: prepared.data };
@@ -2002,7 +1987,8 @@ async function createGeminiAfterImage(result, sourceImage = selectedImageData, v
   const response = await window.AppAuth.fetch("/api/gemini-edit", {
     method: "POST",
     headers: {
-      "Content-Type": "application/json"
+      "Content-Type": "application/json",
+      "x-meylon-plan": window.PlanPolicy?.currentPlanType?.() || "free"
     },
     body: JSON.stringify({
       image: preparedImage.data,

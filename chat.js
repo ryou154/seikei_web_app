@@ -9,8 +9,6 @@ const status = document.getElementById("chat-status");
 const summary = document.getElementById("chat-summary");
 const conversation = [];
 const chatSimulationRequestKey = "meylon-chat-simulation-request";
-// momokaブランチの動作確認用。本番(main)には持ち込まない。
-const unlimitedChatTesting = true;
 document.querySelector('[data-prompt^="鼻"]')?.replaceChildren("鼻の整形");
 document.querySelector('[data-prompt^="二重"]')?.replaceChildren("目の整形");
 // 生成中の状態は入力欄ではなく、会話の表示領域に置く。
@@ -68,7 +66,7 @@ accessDialog.querySelector("[data-home-link]").addEventListener("click", () => {
 const accessNote = document.createElement("p"); accessNote.id = "chat-access-note"; content.querySelector("section")?.insertBefore(accessNote, messages);
 function updateAccess() { const planType = window.PlanPolicy?.currentPlanType?.() || "free"; const plan = window.PlanPolicy?.getPlanPolicy?.(planType); const allowed = Boolean(plan?.chatLimit); content.hidden = !allowed; if (!allowed && !accessDialog.open) accessDialog.showModal(); if (allowed && accessDialog.open) accessDialog.close(); accessNote.textContent = allowed ? `現在のプラン：${planType === "trial" ? "無料トライアル" : planType === "annual" ? "年額プラン" : "月額プラン"}` : ""; input.disabled = !allowed; imageInput.disabled = !allowed; document.querySelector("#chat-form button")?.toggleAttribute("disabled", !allowed); }
 function escapeHtml(value) { return value.replace(/[&<>"']/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[character])); }
-function formatChatText(text) { return escapeHtml(text).replace(/^#{1,6}\s*(.+)$/gm, "<strong class=\"chat-heading-line\">$1</strong>").replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>").replace(/__(.+?)__/g, "<strong>$1</strong>").replace(/^---+$/gm, "").replace(/\n/g, "<br>"); }
+function formatChatText(text) { return escapeHtml(String(text).replace(/\r\n?/g, "\n").replace(/\n{2,}/g, "\n")).replace(/^#{1,6}\s*(.+)$/gm, "<strong class=\"chat-heading-line\">$1</strong>").replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>").replace(/__(.+?)__/g, "<strong>$1</strong>").replace(/^---+$/gm, "").replace(/\n/g, "<br>"); }
 function addMessage(role, text, welcome = false) { const item = document.createElement("p"); item.className = `chat-message chat-message-${role}${welcome ? " chat-message-welcome" : ""}`; item.innerHTML = formatChatText(text); messages.append(item); messages.scrollTop = messages.scrollHeight; return item; }
 function summarizeForSimulation(responseText, userText = "") {
   const source = `${userText}\n${responseText}`.replace(/\\(?=\r?\n)/g, "").replace(/\*\*(.*?)\*\*/g, "$1").replace(/__(.*?)__/g, "$1").replace(/\s+/g, " ").trim();
@@ -116,7 +114,7 @@ async function sendChat(event) {
   const text = input.value.trim(); if (!text) return;
   const planType = window.PlanPolicy?.currentPlanType?.() || "free";
   const plan = window.PlanPolicy?.getPlanPolicy?.(planType);
-  if (!plan || (!unlimitedChatTesting && !window.PlanPolicy.consumeChat(planType))) { status.textContent = plan?.chatLimit === 0 ? "チャット相談は有料プランまたは無料トライアルで利用できます。" : `今月のチャット相談回数（${plan.chatLimit}回）を使い切りました。`; return; }
+  if (!plan || !window.PlanPolicy.consumeChat(planType)) { status.textContent = plan?.chatLimit === 0 ? "チャット相談は有料プランまたは無料トライアルで利用できます。" : `今月のチャット相談回数（${plan.chatLimit}回）を使い切りました。`; return; }
   summary.hidden = true;
   const image = await readImage();
   conversation.push({ role: "user", text }); messages.querySelector(".chat-message-welcome")?.remove(); addMessage("user", image ? `${text}\n（顔画像を添付）` : text); messages.append(status); input.value = ""; imageInput.value = ""; status.textContent = "回答を生成しています…";

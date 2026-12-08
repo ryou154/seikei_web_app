@@ -23,6 +23,17 @@ test("free and paid-tier entitlements share the expected direction and chat poli
   }
 });
 
+test("shared plan evaluator treats active trial, cancellation and expiration consistently", () => {
+  const now = Date.UTC(2026, 0, 1);
+  const day = 24 * 60 * 60 * 1000;
+  const trial = { planType: "monthly", startedAt: now, endsAt: now + 60 * day, trialStartedAt: now };
+  assert.equal(policy.effectivePlanType(trial, now + 29 * day), "trial");
+  assert.equal(policy.effectivePlanType({ ...trial, cancelled: true }, now + 31 * day), "monthly");
+  assert.equal(policy.effectivePlanType({ ...trial, cancelled: true, endsAt: now + 30 * day }, now + 30 * day), "free");
+  assert.equal(policy.effectivePlanType({ ...trial, endsAt: now + 30 * day }, now + 30 * day), "free");
+  assert.equal(policy.effectivePlanType({ ...trial, planType: "free", trialEndedAt: now + 2 * day }, now + 3 * day), "free");
+});
+
 test("bonus simulations remain available after the included allowance is exhausted", () => {
   const type = "monthly";
   storage.set(policy.usageKey(type), JSON.stringify({ simulations: 30, chats: 0, bonusSimulations: 2 }));
@@ -40,6 +51,20 @@ test("trial add-on simulations can be used after the trial allowance is exhauste
   assert.equal(policy.canConsumeSimulation(type), true);
   assert.equal(policy.consumeSimulation(type), true);
   assert.deepEqual(policy.getUsage(type), { simulations: 10, chats: 0, bonusSimulations: 14 });
+});
+
+test("legacy top-ups survive switching from trial to monthly and remain paid-only", () => {
+  storage.set("meylon-plan-bonus:anonymous", "0");
+  storage.set(policy.usageKey("trial"), JSON.stringify({ simulations: 10, chats: 0, bonusSimulations: 2 }));
+  storage.set(policy.usageKey("monthly"), JSON.stringify({ simulations: 30, chats: 0, bonusSimulations: 0 }));
+
+  assert.equal(policy.getUsage("trial").bonusSimulations, 2);
+  assert.equal(policy.canConsumeSimulation("monthly"), true);
+  assert.equal(policy.consumeSimulation("monthly"), true);
+  assert.equal(policy.getUsage("monthly").bonusSimulations, 1);
+
+  storage.set(policy.usageKey("free"), JSON.stringify({ simulations: 10, chats: 0, bonusSimulations: 0 }));
+  assert.equal(policy.canConsumeSimulation("free"), false);
 });
 
 test("annual allowance uses the subscription anniversary rather than calendar year", () => {
