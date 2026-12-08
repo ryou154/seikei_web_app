@@ -1656,18 +1656,8 @@ async function renderResult(result) {
 }
 
 function getResultDirections(result) {
-  const planTypes = new Set([
-    result.planType,
-    window.PlanPolicy?.currentPlanType?.()
-  ].filter(Boolean));
-  const allowed = [...new Set([...planTypes].flatMap((planType) =>
-    window.PlanPolicy?.getPlanPolicy?.(planType)?.directions || ["front"]
-  ))];
-  const scanned = Object.keys(result.faceAnalysis?.scan?.views || {});
-  // Keep the scan's directional access for this result even if the plan state
-  // changes in another tab; also allow upgrades to unlock already-scanned views.
-  if (allowed.length < 2 && result.faceAnalysis?.scan?.completed && scanned.length > 1) return scanned;
-  return allowed.length ? allowed : ["front"];
+  const planType = window.PlanPolicy?.currentPlanType?.() || "free";
+  return window.PlanPolicy?.getPlanPolicy?.(planType)?.directions || ["front"];
 }
 
 async function createDirectionalAfterImage(result, frontImage, direction) {

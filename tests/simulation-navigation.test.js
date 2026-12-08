@@ -60,22 +60,24 @@ test('locking the app returns the wizard to capture and clears the selected imag
  assert.equal(app.node('capture-panel').classList.contains('step-hidden'),false);
  assert.equal(vm.runInContext('selectedImageData',app.context),'');
 });
-test('a completed multi-angle scan keeps all seven After directions available',()=>{
+test('direction access follows the current plan, not the scan view count',()=>{
  const app=setup();
  app.context.window.PlanPolicy={currentPlanType:()=>"free",getPlanPolicy:()=>({directions:["front"]})};
  const scan={completed:true,viewCount:7,views:Object.fromEntries(["front","left45","right45","left90","right90","up","down"].map(key=>[key,{}]))};
+ assert.deepEqual(Array.from(vm.runInContext(`getResultDirections({faceAnalysis:{scan:${JSON.stringify(scan)}}})`,app.context)),["front"]);
+ app.context.window.PlanPolicy={currentPlanType:()=>"trial",getPlanPolicy:()=>({directions:["front","left45","right45","left90","right90","up","down"]})};
  assert.equal(vm.runInContext(`getResultDirections({faceAnalysis:{scan:${JSON.stringify(scan)}}}).length`,app.context),7);
  app.context.window.PlanPolicy={currentPlanType:()=>"annual",getPlanPolicy:()=>({directions:["front","left45","right45","left90","right90","up","down"]})};
  assert.equal(vm.runInContext('getResultDirections({faceAnalysis:{scan:{completed:false,views:{front:{}}}}}).length',app.context),7);
 });
-test('a simulation keeps the plan used when it started for its direction controls',()=>{
+test('downgrading removes directions unlocked by a previous result plan',()=>{
  const app=setup();
  app.context.window.PlanPolicy={
   currentPlanType:()=>"free",
   getPlanPolicy:type=>({directions:type==="annual"?["front","left45","right45","left90","right90","up","down"]:["front"]})
  };
  const result={planType:"annual",faceAnalysis:{scan:{completed:false,views:{front:{}}}}};
- assert.equal(vm.runInContext(`getResultDirections(${JSON.stringify(result)}).length`,app.context),7);
+ assert.deepEqual(Array.from(vm.runInContext(`getResultDirections(${JSON.stringify(result)})`,app.context)),["front"]);
 });
 test('upgrading after a result was created unlocks its scanned direction buttons',()=>{
  const app=setup();
