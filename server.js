@@ -288,13 +288,21 @@ async function consumeServerChat(uid, planType) {
 async function handleGeminiChat(request, response, auth) {
   const planType = request.headers["x-meylon-plan"] || "free";
   if (!canUseChat(planType, 0)) return sendJson(response, 403, { error: "チャット相談は有料プランまたは無料トライアルで利用できます。" });
-  if (!await consumeServerChat(auth.uid, planType)) return sendJson(response, 429, { error: "今月のチャット相談回数（5回）を使い切りました。" });
   if (!apiKey) return sendJson(response, 500, { error: "GEMINI_API_KEY が設定されていません。" });
   const body = await readJsonBody(request);
   const messages = Array.isArray(body.messages) ? body.messages.slice(-12) : [];
   if (!messages.length || messages.some((item) => typeof item?.text !== "string" || item.text.trim().length > 2000)) {
     return sendJson(response, 400, { error: "相談内容を確認してください。" });
   }
+  let attachedImage = null;
+  if (body.image) {
+    try {
+      attachedImage = parseDataUrl(body.image);
+    } catch {
+      return sendJson(response, 400, { error: "添付画像の形式が正しくありません。PNG・JPEG・WebPを使用してください。" });
+    }
+  }
+  if (!await consumeServerChat(auth.uid, planType)) return sendJson(response, 429, { error: "今月のチャット相談回数（5回）を使い切りました。" });
   const prompt = [
     "あなたは美容医療・美容整形に関する情報整理を支援するチャットボットです。",
     "診断、治療の断定、効果の保証、緊急時の判断は行わず、医師への相談を促してください。",
@@ -302,13 +310,16 @@ async function handleGeminiChat(request, response, auth) {
     "ユーザーが施術を希望しても、このチャットだけでシミュレーションを実行せず、必要なら候補を提示して確認を求めてください。",
     `会話:\n${messages.map((item) => `${item.role === "user" ? "ユーザー" : "アシスタント"}: ${item.text.trim()}`).join("\n")}`
   ].join("\n");
+  const geminiInput = attachedImage
+    ? [{ type: "text", text: `${prompt}\n添付された顔画像も確認し、画像から読み取れる範囲の一般的な情報として回答してください。` }, { type: "image", mime_type: attachedImage.mimeType, data: attachedImage.base64 }]
+    : prompt;
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), 45000);
   try {
     const result = await fetch("https://generativelanguage.googleapis.com/v1beta/interactions", {
       method: "POST",
       headers: { "x-goog-api-key": apiKey, "Content-Type": "application/json" },
-      body: JSON.stringify({ model: "gemini-3.8-flash", input: prompt }),
+      body: JSON.stringify({ model: "gemini-3.8-flash", input: geminiInput }),
       signal: controller.signal
     });
     const data = await result.json().catch(() => ({}));
