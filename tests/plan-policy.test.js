@@ -17,7 +17,7 @@ test("free and paid-tier entitlements share the expected direction and chat poli
   assert.equal(policy.getPlanPolicy("monthly").simulationLimit, 30);
   assert.equal(policy.getPlanPolicy("annual").simulationLimit, 365);
   for (const tier of ["trial", "monthly", "annual"]) {
-    for (const direction of ["front", "left45", "right45", "left90", "right90", "up", "down"]) {
+    for (const direction of ["front", "front-left", "front-right", "left", "right", "up", "down"]) {
       assert.equal(policy.canGenerateDirection(tier, direction), true);
     }
   }
@@ -40,6 +40,20 @@ test("trial add-on simulations can be used after the trial allowance is exhauste
   assert.equal(policy.canConsumeSimulation(type), true);
   assert.equal(policy.consumeSimulation(type), true);
   assert.deepEqual(policy.getUsage(type), { simulations: 10, chats: 0, bonusSimulations: 14 });
+});
+
+test("legacy top-ups survive switching from trial to monthly and remain paid-only", () => {
+  storage.set("meylon-plan-bonus:anonymous", "0");
+  storage.set(policy.usageKey("trial"), JSON.stringify({ simulations: 10, chats: 0, bonusSimulations: 2 }));
+  storage.set(policy.usageKey("monthly"), JSON.stringify({ simulations: 30, chats: 0, bonusSimulations: 0 }));
+
+  assert.equal(policy.getUsage("trial").bonusSimulations, 2);
+  assert.equal(policy.canConsumeSimulation("monthly"), true);
+  assert.equal(policy.consumeSimulation("monthly"), true);
+  assert.equal(policy.getUsage("monthly").bonusSimulations, 1);
+
+  storage.set(policy.usageKey("free"), JSON.stringify({ simulations: 10, chats: 0, bonusSimulations: 0 }));
+  assert.equal(policy.canConsumeSimulation("free"), false);
 });
 
 test("annual allowance uses the subscription anniversary rather than calendar year", () => {
