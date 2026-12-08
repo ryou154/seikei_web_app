@@ -285,25 +285,8 @@ function createStore(db) {
     }
   };
 }
-function readBody(request) {
-  if (!/^application\/json(?:;|$)/i.test(request.headers["content-type"] || "")) throw new InputError("JSON形式で送信してください。", 415);
-  return new Promise((resolve, reject) => {
-    let size = 0, chunks = [], failed = false;
-    request.on("data", (chunk) => {
-      size += chunk.length;
-      if (size > 32768) { failed = true; chunks = []; reject(new InputError("保存データが大きすぎます。", 413)); }
-      if (!failed) chunks.push(chunk);
-    });
-    request.on("end", () => {
-      if (failed) return;
-      try { resolve(JSON.parse(Buffer.concat(chunks).toString("utf8"))); }
-      catch { reject(new InputError("JSONデータが不正です。")); }
-    });
-    request.on("error", reject);
-    request.on("aborted", () => reject(new InputError("通信が中断されました。")));
-  });
-}
-function createAccountHandler({ authenticate = authorize, getStore, deleteImages = async () => {} } = {}) {
+const { readJson: readBody } = require("./json-body");
+function createAccountHandler({ authenticate = authorize, getStore, deleteImages = async () => {}, saveWithImages } = {}) {
   let store;
   getStore ||= () => (store ||= createStore(new Firestore({ projectId: process.env.FIREBASE_PROJECT_ID, databaseId: "(default)" })));
   return async (request) => {
@@ -316,9 +299,10 @@ function createAccountHandler({ authenticate = authorize, getStore, deleteImages
       const method = request.method;
       const allowedMethods = resource === "usage" ? ["GET", "POST"] : ["GET", "PUT", "DELETE"];
       if (!allowedMethods.includes(method) || (id && method !== "DELETE")) return { status: 405, data: { error: "Method not allowed" } };
-      let payload;
+      let payload, images;
       if (method === "PUT" || (resource === "usage" && method === "POST")) {
-        const input = await readBody(request);
+        const input = await readBody(request, { maxBytes: resource === "history" ? 14 * 1024 * 1024 : 32768 });
+        if (resource === "history") images = input.images;
         payload = resource === "profile" ? normalizeProfile(input) : ["plan", "usage"].includes(resource) ? input : normalizeSettings(input);
         if (resource === "history") payload = {
           ...payload, id: validId(input.id), category: text(input.category, 500),
@@ -386,7 +370,10 @@ function createAccountHandler({ authenticate = authorize, getStore, deleteImages
         entries = (await database.history(uid)).slice(0, historyLimit);
       } else if (method === "PUT") {
         const previous = await database.history(uid);
-        entries = await database.saveHistory(uid, payload, historyLimit);
+        if (images !== undefined && !saveWithImages) throw new InputError("画像保存は利用できません。", 503);
+        entries = images === undefined
+          ? await database.saveHistory(uid, payload, historyLimit)
+          : await saveWithImages(uid, payload, images, historyLimit);
         const keptIds = new Set(entries.map((entry) => entry.id));
         try {
           await deleteImages(uid, previous.filter((entry) => !keptIds.has(entry.id)));

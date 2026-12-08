@@ -26,31 +26,12 @@ function objectPath(uid, historyId, kind) {
   return `users/${uid}/simulations/${validId(historyId)}/${kind}`;
 }
 
-function readJson(request) {
-  if (!/^application\/json(?:;|$)/i.test(request.headers["content-type"] || "")) {
-    throw new ImageInputError("JSON形式で送信してください。", 415);
-  }
-  return new Promise((resolve, reject) => {
-    let size = 0;
-    let chunks = [];
-    let failed = false;
-    request.on("data", (chunk) => {
-      size += chunk.length;
-      if (size > MAX_BODY_BYTES && !failed) {
-        failed = true;
-        chunks = [];
-        reject(new ImageInputError("画像データが大きすぎます。", 413));
-      }
-      if (!failed) chunks.push(chunk);
-    });
-    request.on("end", () => {
-      if (failed) return;
-      try { resolve(JSON.parse(Buffer.concat(chunks).toString("utf8"))); }
-      catch { reject(new ImageInputError("JSONデータが不正です。")); }
-    });
-    request.on("error", reject);
-    request.on("aborted", () => reject(new ImageInputError("通信が中断されました。")));
-  });
+const { readJson: readBody } = require("./json-body");
+const readJson = request => readBody(request, { maxBytes: MAX_BODY_BYTES });
+function imagePath(uid, entry, kind) {
+  const version = entry.result?.imageVersion;
+  if (version && !/^[a-f0-9-]{36}$/.test(version)) throw new ImageInputError("画像IDが不正です。");
+  return objectPath(uid, entry.id, version ? version + "/" + kind : kind);
 }
 
 function hasExpectedSignature(buffer, type) {
@@ -86,16 +67,53 @@ function createImageService({ authenticate = authorize, historyStore, getBucket 
     return (await historyStore.history(uid)).find((entry) => entry.id === historyId) || null;
   }
 
-  async function deleteOne(uid, historyId) {
+  async function deleteOne(uid, entry) {
     const target = getBucket();
     await Promise.all(["before", "after"].map((kind) =>
-      target.file(objectPath(uid, historyId, kind)).delete({ ignoreNotFound: true })
+      target.file(imagePath(uid, entry, kind)).delete({ ignoreNotFound: true })
     ));
   }
 
   async function deleteHistories(uid, entries) {
     const withImages = entries.filter((entry) => entry?.result?.images?.before || entry?.result?.images?.after);
-    for (const entry of withImages) await deleteOne(uid, entry.id);
+    for (const entry of withImages) await deleteOne(uid, entry);
+  }
+
+  // Immutable uploads precede the history commit, so incomplete histories stay invisible.
+  async function publishImages(uid, entry, input, commit) {
+    if (!input || typeof input !== "object" || Array.isArray(input) || !input.before || !input.after) {
+      throw new ImageInputError("BeforeとAfterの両方の画像を指定してください。");
+    }
+    const images = { before: parseImage(input.before), after: parseImage(input.after) };
+    const staged = { ...entry, result: { ...entry.result, images: { before: true, after: true }, imageVersion: require("node:crypto").randomUUID() } };
+    try {
+      for (const [kind, image] of Object.entries(images)) {
+        await getBucket().file(imagePath(uid, staged, kind)).save(image.buffer, {
+          resumable: false, metadata: { contentType: image.contentType, cacheControl: "private, no-store" }
+        });
+      }
+    } catch (error) {
+      // A rejected save may still have reached Storage; clean up both attempted paths.
+      await deleteOne(uid, staged).catch(() => {});
+      throw error;
+    }
+    try {
+      const value = await commit(staged);
+      const committed = Array.isArray(value) ? value.find(item => item.id === entry.id) : value;
+      if (committed?.result?.imageVersion !== staged.result.imageVersion) await deleteOne(uid, staged).catch(() => {});
+      return value;
+    } catch (error) {
+      // A lost Firestore response may follow a successful commit. Never delete
+      // referenced images, including when we cannot confirm the commit outcome.
+      let current;
+      try { current = await findEntry(uid, entry.id); } catch { throw error; }
+      if (current?.result?.imageVersion !== staged.result.imageVersion) await deleteOne(uid, staged).catch(() => {});
+      throw error;
+    }
+  }
+
+  async function saveWithImages(uid, entry, images, limit) {
+    return publishImages(uid, entry, images, staged => historyStore.saveHistory(uid, staged, limit));
   }
 
   async function handle(request) {
@@ -111,36 +129,18 @@ function createImageService({ authenticate = authorize, historyStore, getBucket 
 
       if (request.method === "PUT" && !kind) {
         const input = await readJson(request);
-        const images = {};
-        if (input.before) images.before = parseImage(input.before);
-        if (input.after) images.after = parseImage(input.after);
-        if (!images.before && !images.after) throw new ImageInputError("保存する画像がありません。");
-        const uploaded = [];
-        try {
-          for (const [imageKind, image] of Object.entries(images)) {
-            await getBucket().file(objectPath(access.uid, historyId, imageKind)).save(image.buffer, {
-              resumable: false,
-              metadata: { contentType: image.contentType, cacheControl: "private, no-store" }
-            });
-            uploaded.push(imageKind);
-          }
-          const flags = { before: Boolean(images.before), after: Boolean(images.after) };
-          const updated = await historyStore.updateHistory(access.uid, historyId, {
-            result: { ...entry.result, images: flags }
-          });
-          if (!updated) throw new Error("History disappeared during image upload");
-          return { status: 200, data: { images: flags } };
-        } catch (error) {
-          await Promise.allSettled(uploaded.map((imageKind) =>
-            getBucket().file(objectPath(access.uid, historyId, imageKind)).delete({ ignoreNotFound: true })
-          ));
-          throw error;
-        }
+        const updated = await publishImages(access.uid, entry, input, async staged => {
+          const saved = await historyStore.updateHistory(access.uid, historyId, { result: staged.result });
+          if (!saved) throw new Error("History disappeared during image upload");
+          return saved;
+        });
+        await deleteOne(access.uid, entry).catch(() => {});
+        return { status: 200, data: { images: updated.result.images } };
       }
 
       if (request.method === "GET" && kind) {
         if (!entry.result?.images?.[kind]) return { status: 404, data: { error: "画像は保存されていません。" } };
-        const file = getBucket().file(objectPath(access.uid, historyId, kind));
+        const file = getBucket().file(imagePath(access.uid, entry, kind));
         const [[body], [metadata]] = await Promise.all([file.download(), file.getMetadata()]);
         return {
           status: 200,
@@ -155,7 +155,7 @@ function createImageService({ authenticate = authorize, historyStore, getBucket 
       }
 
       if (request.method === "DELETE" && !kind) {
-        await deleteOne(access.uid, historyId);
+        await deleteOne(access.uid, entry);
         const updated = await historyStore.updateHistory(access.uid, historyId, {
           result: { ...entry.result, images: { before: false, after: false } }
         });
@@ -170,7 +170,7 @@ function createImageService({ authenticate = authorize, historyStore, getBucket 
     }
   }
 
-  return { matches, handle, deleteHistories };
+  return { matches, handle, deleteHistories, saveWithImages };
 }
 
 module.exports = { createImageService, parseImage, objectPath, MAX_IMAGE_BYTES };
