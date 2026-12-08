@@ -4,22 +4,23 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>来院予約 | MEYLON</title>
-    <link rel="stylesheet" href="clinic-portal-demo.css" />
+    <link rel="stylesheet" href="style.css" />
+    <link rel="stylesheet" href="navigation.css" />
     <link rel="stylesheet" href="clinic-booking-demo.css" />
+    <script src="navigation.js" defer></script>
     <script type="module" src="clinic-reservation.js"></script>
   </head>
-  <body class="booking-user-page">
-    <header class="booking-user-header">
-      <a class="brand" href="clinics.html">MEYLON<span>来院予約</span></a
-      ><a href="clinics.html">クリニック検索へ</a>
-    </header>
-    <main class="booking-user-main">
+  <body class="app-page clinic-page booking-user-page reservation-page">
+    <div id="common-navigation"></div>
+    <div id="page-transition-content">
       <p id="auth-status" role="status">ログインを確認しています…</p>
-      <div id="app-content" hidden>
+    <main id="app-content" class="layout booking-user-main" hidden>
+      <section class="panel reservation-panel" aria-labelledby="reservation-clinic-name">
+        <a class="reservation-back-link" href="clinics.html">← クリニック検索へ戻る</a>
         <div class="page-heading">
           <div>
             <p class="eyebrow">BOOK YOUR VISIT</p>
-            <h1 id="reservation-clinic-name">来院予約</h1>
+            <h1 id="reservation-clinic-name" tabindex="-1">来院予約</h1>
             <p id="reservation-clinic-address" class="subtitle"></p>
           </div>
         </div>
@@ -99,7 +100,8 @@
             <div id="reservation-mine"></div>
           </aside>
         </div>
-      </div>
+      </section>
     </main>
+    </div>
   </body>
 </html>

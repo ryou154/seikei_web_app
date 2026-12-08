@@ -97,6 +97,7 @@ function renderHistory() {
 async function start() {
   const uid = window.AppAuth?.uid;
   if (!uid) return;
+  $("auth-status").textContent = "";
   owner = uid;
   const version = ++generation;
   try {
