@@ -119,9 +119,9 @@
             </button>
           </form>
           <section id="email-link-panel" class="auth-demo-note" hidden="">
-            <h3>パスワードを設定してログイン</h3>
+            <h3>メールアドレスの確認</h3>
             <p>
-              登録したメールアドレスと、ご自身で決めた新しいパスワードを入力してください。設定が完了してからクリニック画面へ進みます。スマートフォンでも利用できます。
+              案内メールを受け取ったメールアドレスを入力してください。スマートフォンなど、申請した端末とは別の端末でもログインできます。確認後、新しいパスワードの設定に進みます。
             </p>
             <form id="email-link-form">
               <label
@@ -132,12 +132,9 @@
                   autocomplete="username"
                   maxlength="254"
               /></label>
-              <label>新しいパスワード<input name="password" type="password" required minlength="12" maxlength="128" autocomplete="new-password" /></label>
-              <label>新しいパスワード（確認）<input name="confirmation" type="password" required minlength="12" maxlength="128" autocomplete="new-password" /></label>
-              <p class="auth-footnote">12文字以上で設定してください。</p>
               <p id="email-link-error" class="error" role="alert"></p>
               <button type="submit" class="button primary auth-submit">
-                パスワードを設定してログイン
+                メールアドレスを確認して次へ
               </button>
             </form>
           </section>

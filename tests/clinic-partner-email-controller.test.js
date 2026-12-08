@@ -12,20 +12,13 @@ function controller(finish, session = {}, entered = "clinic@example.invalid") {
   const events = [],
     button = {},
     error = { textContent: "" };
-  if (!Object.keys(session).length) session = {
-    uid: "verified",
-    currentUser: {uid:"verified",email:"clinic@example.invalid",emailVerified:true,getIdToken:async()=>events.push(["token"])},
-    refreshSession:async()=>true,
-    firebaseSdk:{updatePassword:async()=>events.push(["password"]),reauthenticateWithCredential:async()=>events.push(["reauthenticate"]),EmailAuthProvider:{credential:()=>({})}}
-  };
   const location = {
     href: "https://app.example/clinic-partner-login.html?mode=signIn&oobCode=fixture-code",
     replace: (path) => events.push(["redirect", path]),
   };
   const form = {
     reportValidity: () => true,
-    elements: { email: { value: entered }, password: {value:"new-password-123"}, confirmation: {value:"new-password-123"} },
-    reset(){events.push(["reset"]);},
+    elements: { email: { value: entered } },
     querySelector: () => button,
   };
   const context = vm.createContext({
@@ -39,8 +32,6 @@ function controller(finish, session = {}, entered = "clinic@example.invalid") {
         location.href = "https://app.example" + path;
       },
     },
-    validateNewPassword: (password, confirmation) => password.length >= 12 && password === confirmation ? "" : "password invalid",
-    api: async path => {events.push([path]);return {application:{passwordChangeRequired:true}};},
     messages: { "auth/invalid-action-code": "invalid" },
     finishClinicEmailLink: (args) => {
       events.push(["consume", args.href]);
@@ -48,7 +39,7 @@ function controller(finish, session = {}, entered = "clinic@example.invalid") {
     },
   });
   vm.runInContext(
-    "const emailLoginHref=location.href;let emailLoginBusy=false,emailLoginFinished=false,emailLinkVerified=false;const auth=()=>window.AppAuth;" +
+    "const emailLoginHref=location.href;let emailLoginBusy=false,emailLoginFinished=false;const auth=()=>window.AppAuth;" +
       source.slice(start, end),
     context,
   );
@@ -56,8 +47,6 @@ function controller(finish, session = {}, entered = "clinic@example.invalid") {
     run: () => vm.runInContext("completeEmailLogin()", context),
     events,
     button,
-    form,
-    session,
     error,
     location,
   };
@@ -81,9 +70,7 @@ test("a concurrent submit consumes the action once and clears the URL before Fir
   await c.run();
   assert.equal(calls, 1);
   assert.equal(c.events.filter((e) => e[0] === "redirect").length, 1);
-  assert.equal(c.events.at(-1)[1], "clinic-partner.html");
-  assert.ok(c.events.findIndex(e=>e[0]==="password") < c.events.findIndex(e=>e[0]==="reauthenticate"));
-  assert.ok(c.events.findIndex(e=>e[0]==="/api/partner/password/complete") < c.events.findIndex(e=>e[0]==="redirect"));
+  assert.equal(c.events.at(-1)[1], "clinic-partner-password.html?from=email");
   assert.equal(c.button.disabled, true);
 });
 test("a used link recovers only a matching server-authorized account", async () => {
@@ -115,13 +102,4 @@ test("a used link recovers only a matching server-authorized account", async () 
     assert.equal(denied.error.textContent, "invalid");
     assert.equal(denied.button.disabled, false);
   }
-});
-
-
-test("invalid password is rejected before consuming the email link", async()=>{
- const c=controller(async()=>({}));c.form.elements.confirmation.value="different";await c.run();assert.equal(c.events.length,0);assert.equal(c.error.textContent,"password invalid");
-});
-test("password failure never opens the clinic dashboard and retry does not consume the link again", async()=>{
- let calls=0;const c=controller(async()=>{calls++;return {};});const sdk=c.session.firebaseSdk;sdk.updatePassword=async()=>{throw Error("offline");};await c.run();assert.equal(calls,1);assert.equal(c.events.filter(e=>e[0]==="redirect").length,0);assert.equal(c.button.disabled,false);
- sdk.updatePassword=async()=>c.events.push(["password"]);await c.run();assert.equal(calls,1);assert.equal(c.events.at(-1)[1],"clinic-partner.html");
 });

@@ -1,6 +1,6 @@
 import "./auth-core.js";
 import { $, api } from "./clinic-partner-shared.js";
-import { temporaryPassword, validateNewPassword } from "./clinic-partner-password-policy.js";
+import { temporaryPassword } from "./clinic-partner-password-policy.js";
 import {
   sendClinicLoginLink,
   finishClinicEmailLink,
@@ -10,7 +10,6 @@ const page = document.body.dataset.partnerPage,
 const emailLoginHref = location.href;
 let emailLoginBusy = false;
 let emailLoginFinished = false;
-let emailLinkVerified = false;
 const error = (t) => ($("partner-auth-error").textContent = t);
 const auth = () => window.AppAuth;
 const messages = {
@@ -145,8 +144,6 @@ async function completeEmailLogin() {
   const form = $("email-link-form"),
     button = form.querySelector("button");
   if (!form.reportValidity()) return;
-  const passwordError = validateNewPassword(form.elements.password.value, form.elements.confirmation.value);
-  if (passwordError) { $("email-link-error").textContent = passwordError; return; }
   emailLoginBusy = true;
   button.disabled = true;
   $("email-link-error").textContent = "";
@@ -154,28 +151,15 @@ async function completeEmailLogin() {
   // Keep the action link in memory so that reload cannot consume it a second time.
   history.replaceState(null, "", "/clinic-partner-login.html");
   try {
-    if (!emailLinkVerified) await finishClinicEmailLink({
+    await finishClinicEmailLink({
       sdk: auth().firebaseSdk,
       auth: auth().firebaseAuth,
       email: form.elements.email.value,
       href: emailLoginHref,
       storage: localStorage,
     });
-    emailLinkVerified = true;
-    const user = auth().currentUser;
-    if (!user || user.email?.toLowerCase() !== form.elements.email.value.trim().toLowerCase()) throw Error("申請したメールアドレスを確認してください。");
-    form.elements.email.readOnly = true;
-    const password = form.elements.password.value;
-    await auth().firebaseSdk.updatePassword(user, password);
-    await auth().firebaseSdk.reauthenticateWithCredential(user,
-      auth().firebaseSdk.EmailAuthProvider.credential(user.email, password));
-    await user.getIdToken(true);
-    if (!(await auth().refreshSession())) throw Error("ログインを確認できませんでした。再試行してください。");
-    const session = await api("/api/partner/session");
-    if (session.application?.passwordChangeRequired) await api("/api/partner/password/complete", { method: "POST" });
-    form.reset();
     emailLoginFinished = true;
-    location.replace("clinic-partner.html");
+    location.replace("clinic-partner-password.html?from=email");
   } catch (e) {
     const current = auth().currentUser;
     if (
@@ -193,7 +177,7 @@ async function completeEmailLogin() {
     }
     $("email-link-error").textContent =
       messages[e.code] ||
-      (emailLinkVerified ? "パスワードの設定を完了できませんでした。12文字以上のパスワードを確認して、もう一度お試しください。" : "メールアドレスとログイン用リンクを確認してください。");
+      "メールアドレスとログイン用リンクを確認してください。";
   } finally {
     emailLoginBusy = false;
     button.disabled = emailLoginFinished;
@@ -319,7 +303,7 @@ if (window.AppAuth) {
     $("partner-login-form").hidden = true;
     $("email-link-panel").hidden = false;
     $("auth-status").textContent =
-      "メールアドレスと新しいパスワードを入力してください。設定後にログインします。";
+      "メールアドレスの確認後、新しいパスワードを設定します。";
     $("email-link-form").elements.email.value = "";
   } else renderAccount();
 } else
