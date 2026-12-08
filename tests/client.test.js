@@ -6,7 +6,7 @@ const vm = require("node:vm");
 
 // Run the complete client with fake Firebase/network boundaries. No real emails,
 // passwords or accounts are created by these tests.
-async function setup(page = "/app.html", configOk = true) {
+async function setup(page = "/app.html", configOk = true, existingUser = null) {
   const nodes = new Map();
   function makeNode(id = "") {
     return {
@@ -26,11 +26,14 @@ async function setup(page = "/app.html", configOk = true) {
     if (!nodes.has(id)) nodes.set(id, makeNode(id));
     return nodes.get(id);
   } };
-  const auth = { currentUser: null };
+  const defaultAuth = { currentUser: existingUser };
+  let auth = defaultAuth;
   const state = { redirects: [], reloads: 0, verificationEmails: 0, resets: 0, status: 200, sessionStatuses: [], sessionTokens: [], initializations: 0, signOuts: 0, signOutError: false, googleError: "auth/popup-blocked" };
   let observer;
   const sdk = {
-    getAuth: () => auth,
+    getAuth: (app) => { if (app.name === "clinic-registration") auth = { currentUser: null }; return auth; },
+    inMemoryPersistence: "memory",
+    setPersistence: async (target, persistence) => { state.persistence = persistence; assert.equal(target, auth); },
     GoogleAuthProvider: class { setCustomParameters() {} },
     onAuthStateChanged: (_auth, callback) => { observer = callback; },
     reload: async () => {},
@@ -56,7 +59,7 @@ async function setup(page = "/app.html", configOk = true) {
       removeEventListener(type, listener) { windowListeners[type] = (windowListeners[type] || []).filter((fn) => fn !== listener); },
       setTimeout, clearTimeout
     },
-    importSDK: async (url) => url.endsWith("firebase-app.js") ? { initializeApp: () => { state.initializations++; return {}; } } : sdk,
+    importSDK: async (url) => url.endsWith("firebase-app.js") ? { initializeApp: (_config, name) => { state.initializations++; state.appName = name; return { name }; } } : sdk,
     fetch: async (url, options = {}) => url === "/api/firebase-config"
       ? { ok: configOk, json: async () => ({}) }
       : (() => {
@@ -70,7 +73,7 @@ async function setup(page = "/app.html", configOk = true) {
   new vm.Script(`(async () => {${loginSource}\n})()`).runInContext(context);
   const flush = async () => { await new Promise(setImmediate); };
   return {
-    node: document.getElementById, state, events, api: context.window.AppAuth,
+    node: document.getElementById, defaultAuth, state, events, api: context.window.AppAuth,
     async signedOut() {
       auth.currentUser = null;
       observer(null);
@@ -235,4 +238,26 @@ test("logout failure permits retry through the existing account button", async (
   await app.click("logout");
   assert.equal(app.state.signOuts, 2);
   assert.equal(app.api.signedIn, false);
+});
+
+
+test("clinic registration starts signed out without changing existing user/admin session", async () => {
+  const existing = { uid: "existing-admin", email: "admin@example.com" };
+  const app = await setup("/clinic-partner-register.html", true, existing);
+  await app.signedOut();
+  assert.equal(app.state.appName, "clinic-registration");
+  assert.equal(app.state.persistence, "memory");
+  assert.equal(app.api.currentUser, null);
+  assert.equal(app.defaultAuth.currentUser, existing);
+  assert.equal(app.state.signOuts, 0);
+  await app.login("new-clinic", false);
+  assert.equal(app.api.currentUser.uid, "new-clinic");
+  assert.equal(app.defaultAuth.currentUser, existing);
+});
+test("clinic login keeps its ordinary persisted Firebase session", async () => {
+  const existing = { uid: "clinic", email: "clinic@example.com" };
+  const app = await setup("/clinic-partner-login.html", true, existing);
+  assert.equal(app.state.appName, undefined);
+  assert.equal(app.state.persistence, undefined);
+  assert.equal(app.api.currentUser, existing);
 });

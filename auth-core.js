@@ -180,8 +180,12 @@ try {
   ]);
   if (!configResponse.ok) throw new Error("Firebase config unavailable");
   sdk = firebaseSdk;
-  const app = initializeApp(await configResponse.json());
+  // Registration starts independently of existing user/admin sessions. Keep its
+  // newly created account only in this page until the application is submitted.
+  const registrationPage = location.pathname === "/clinic-partner-register.html";
+  const app = initializeApp(await configResponse.json(), registrationPage ? "clinic-registration" : undefined);
   auth = sdk.getAuth(app);
+  if (registrationPage) await sdk.setPersistence(auth, sdk.inMemoryPersistence);
   auth.languageCode = "ja";
   const provider = new sdk.GoogleAuthProvider();
   provider.setCustomParameters({ prompt: "select_account" });
