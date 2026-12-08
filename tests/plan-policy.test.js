@@ -17,7 +17,7 @@ test("free and paid-tier entitlements share the expected direction and chat poli
   assert.equal(policy.getPlanPolicy("monthly").simulationLimit, 30);
   assert.equal(policy.getPlanPolicy("annual").simulationLimit, 365);
   for (const tier of ["trial", "monthly", "annual"]) {
-    for (const direction of ["front", "front-left", "front-right", "left", "right", "up", "down"]) {
+    for (const direction of ["front", "left45", "right45", "left90", "right90", "up", "down"]) {
       assert.equal(policy.canGenerateDirection(tier, direction), true);
     }
   }
