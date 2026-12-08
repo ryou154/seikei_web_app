@@ -1987,7 +1987,15 @@ body[data-auth-page="register"] .auth-buttons { align-items: center; }
 @media(max-width:680px) { .login-page .app-header { grid-template-columns:minmax(0,1fr); } .login-page .clinic-entry-bubble { grid-column:1; grid-row:3; justify-self:end; width:auto; max-width:100%; margin-top:16px; } .login-page .clinic-entry-bubble a { min-height:44px; } }
 /* Seven-view After controls: 45-degree and true side-profile buttons share
    the same scan data but request different generated view directions. */
-.directional-after-controls { grid-template-columns: repeat(3, 72px); grid-template-rows: repeat(3, 48px); }
+.directional-after-controls {
+  display: grid;
+  width: max-content;
+  max-width: 100%;
+  margin: 12px auto;
+  grid-template-columns: repeat(3, 72px);
+  grid-template-rows: repeat(3, 48px);
+  gap: 4px;
+}
 .directional-generation-summary { margin: 10px 0 0; color: var(--muted); font-size: .86rem; }
 .directional-after-controls .direction-left90 { grid-column: 1; grid-row: 1; }
 .directional-after-controls .direction-up { grid-column: 2; grid-row: 1; }
