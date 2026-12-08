@@ -12,7 +12,7 @@ test("navigation keeps the menu still, slides page content and resets scroll for
   const history = { pushState(_state, _title, url) { location.href = url; pushed++; } };
   const document = {
     body: { append() {}, animate() { assert.fail("the body and menu must not animate"); } },
-    querySelector() { return { setAttribute() {}, focus(options) {
+    querySelector() { return { remove() {}, setAttribute() {}, focus(options) {
       assert.equal(options.preventScroll, true); focusCount++;
     } }; },
     getElementById(id) {

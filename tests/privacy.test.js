@@ -20,6 +20,7 @@ function setup() {
   const events = {};
   const readers = [];
   const window = {
+    setTimeout: () => 1,
     AppAuth: { uid: "alice" }, AccountData: { init() {} },
     addEventListener(event, handler) { events[event] = handler; }
   };
@@ -31,6 +32,7 @@ function setup() {
       body: node("body")
     },
     console,
+    Audio: class { pause() {} play() { return Promise.resolve(); } },
     setTimeout: () => 1,
     clearTimeout() {},
     setInterval: () => 1,

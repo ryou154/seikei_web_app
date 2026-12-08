@@ -1,0 +1,68 @@
+.real-partner-page .real-partner-main {
+  max-width: 1400px;
+  margin: 0 auto;
+  padding: 30px 40px;
+}
+.real-partner-page .sidebar-account {
+  margin-top: 20px;
+}
+.real-partner-page .tabs {
+  overflow-x: auto;
+  white-space: nowrap;
+}
+.real-partner-page #real-schedule,
+.real-partner-page #real-settings {
+  margin-top: 0;
+}
+.real-partner-page .partner-booking-link {
+  display: inline-block;
+  margin: 12px 0;
+}
+.real-partner-page .clinic-banner {
+  margin-bottom: 0;
+}
+.real-partner-page #partner-status:empty {
+  display: none;
+}
+.real-partner-page #auth-status:empty {
+  display: none;
+}
+.real-partner-page .patient-search-label {
+  display: block;
+  margin: 20px 0;
+}
+.real-partner-page .patient-search-label input {
+  display: block;
+  margin-top: 8px;
+}
+.real-partner-page .topbar .text-button {
+  margin-left: auto;
+}
+@media (max-width: 1100px) {
+  .real-partner-page .real-partner-main {
+    padding: 24px;
+  }
+}
+@media (max-width: 760px) {
+  .real-partner-page .real-partner-main {
+    padding: 17px 16px;
+  }
+  .real-partner-page .topbar {
+    gap: 10px;
+  }
+  .real-partner-page .tabs {
+    gap: 24px;
+  }
+  .real-partner-page .heading-actions {
+    display: grid;
+  }
+  .real-partner-page .tabs button {
+    flex-shrink: 0;
+  }
+  .real-partner-page .sidebar .brand span {
+    display: inline;
+  }
+  .real-partner-page .page-shell {
+    margin: 0;
+  }
+}

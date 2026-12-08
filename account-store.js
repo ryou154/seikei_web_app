@@ -63,6 +63,32 @@ function normalizeProfile(input) {
   }
   return { residencePrefecture };
 }
+function normalizePlan(input, previous = null, now = Date.now()) {
+  if (!object(input)) throw new InputError("プランを選択してください。");
+  if (input.cancel !== undefined) {
+    if (input.cancel !== true || !previous || previous.planType === "free") throw new InputError("解約できるプランがありません。");
+    return { ...previous, cancelled: true, updatedAt: new Date(now).toISOString() };
+  }
+  if (!["free", "monthly", "annual"].includes(input.planType)) throw new InputError("プランを選択してください。");
+  const planType = input.planType;
+  const samePlan = previous?.planType === planType;
+  if (planType === "free") return { planType, startedAt: null, endsAt: null, trialStartedAt: null, cancelled: false, updatedAt: new Date(now).toISOString() };
+  return {
+    planType,
+    startedAt: samePlan ? previous.startedAt : now,
+    endsAt: samePlan && previous.endsAt ? previous.endsAt : now + (planType === "annual" ? 365 : 30) * 24 * 60 * 60 * 1000,
+    trialStartedAt: previous?.trialStartedAt || now,
+    cancelled: false,
+    updatedAt: new Date(now).toISOString()
+  };
+}
+function effectivePlanType(plan, now = Date.now()) {
+  if (!plan) return "free";
+  if (plan.cancelled && plan.endsAt && now >= plan.endsAt) return "free";
+  if (plan.trialStartedAt && now < plan.trialStartedAt + 30 * 24 * 60 * 60 * 1000) return "trial";
+  if (plan.planType === "free") return "free";
+  return plan.planType;
+}
 function optionalScore(value) {
   if (value === null || value === undefined) return null;
   if (!Number.isInteger(value) || value < 0 || value > 100) throw new InputError("顔バランススコアが不正です。");
@@ -130,6 +156,11 @@ function createStore(db) {
       return profile;
     },
     async deleteProfile(uid) { await ref(uid, "profile").delete(); },
+    async plan(uid) { return (await ref(uid, "subscription").get()).data()?.plan || null; },
+    async savePlan(uid, plan) {
+      await ref(uid, "subscription").set({ schemaVersion: 1, plan });
+      return plan;
+    },
     async settings(uid) { return (await ref(uid, "settings").get()).data()?.settings || null; },
     async saveSettings(uid, settings) {
       await ref(uid, "settings").set({ schemaVersion: 1, settings, updatedAt: new Date().toISOString() });
@@ -196,7 +227,7 @@ function createAccountHandler({ authenticate = authorize, getStore, deleteImages
     try {
       const access = await authenticate(request);
       const url = new URL(request.url, "http://localhost");
-      const match = /^\/api\/account\/(profile|settings|history)(?:\/([a-zA-Z0-9-]{16,64}))?$/.exec(url.pathname);
+      const match = /^\/api\/account\/(profile|settings|history|plan)(?:\/([a-zA-Z0-9-]{16,64}))?$/.exec(url.pathname);
       if (!match || url.search || (["profile", "settings"].includes(match[1]) && match[2])) return { status: 404, data: { error: "Not found" } };
       const [, resource, id] = match;
       const method = request.method;
@@ -204,7 +235,7 @@ function createAccountHandler({ authenticate = authorize, getStore, deleteImages
       let payload;
       if (method === "PUT") {
         const input = await readBody(request);
-        payload = resource === "profile" ? normalizeProfile(input) : normalizeSettings(input);
+        payload = resource === "profile" ? normalizeProfile(input) : resource === "plan" ? input : normalizeSettings(input);
         if (resource === "history") payload = {
           ...payload, id: validId(input.id), category: text(input.category, 500),
           result: normalizeResult(input.result)
@@ -213,6 +244,14 @@ function createAccountHandler({ authenticate = authorize, getStore, deleteImages
       // Never take an owner ID from the body, query string or route.
       const uid = access.uid;
       const database = getStore();
+      if (resource === "plan") {
+        if (id || method === "DELETE") return { status: 405, data: { error: "Method not allowed" } };
+        const previous = await database.plan(uid);
+        if (method === "GET") return { status: 200, data: { plan: previous, effectivePlanType: effectivePlanType(previous) } };
+        const plan = normalizePlan(payload, previous);
+        await database.savePlan(uid, plan);
+        return { status: 200, data: { plan, effectivePlanType: effectivePlanType(plan) } };
+      }
       if (resource === "profile") {
         if (method === "GET") return { status: 200, data: { profile: await database.profile(uid) } };
         if (method === "PUT") return { status: 200, data: { profile: await database.saveProfile(uid, payload) } };
@@ -226,12 +265,13 @@ function createAccountHandler({ authenticate = authorize, getStore, deleteImages
         return { status: 200, data: { settings: null } };
       }
       let entries;
+      const planType = effectivePlanType(await database.plan(uid));
+      const historyLimit = getPlanPolicy(planType).historyLimit;
       if (method === "GET") {
-        entries = await database.history(uid);
+        entries = (await database.history(uid)).slice(0, historyLimit);
       } else if (method === "PUT") {
         const previous = await database.history(uid);
-        const planType = request.headers["x-meylon-plan"] || "free";
-        entries = await database.saveHistory(uid, payload, getPlanPolicy(planType).historyLimit);
+        entries = await database.saveHistory(uid, payload, historyLimit);
         const keptIds = new Set(entries.map((entry) => entry.id));
         try {
           await deleteImages(uid, previous.filter((entry) => !keptIds.has(entry.id)));
@@ -245,12 +285,11 @@ function createAccountHandler({ authenticate = authorize, getStore, deleteImages
         try { await deleteImages(uid, removed); }
         catch (error) { console.error("Failed to clean up deleted history images", error); }
       }
-      const planType = request.headers["x-meylon-plan"] || "free";
-      return { status: 200, data: { entries, limit: getPlanPolicy(planType).historyLimit } };
+      return { status: 200, data: { entries: entries.slice(0, historyLimit), limit: historyLimit } };
     } catch (error) {
       if (error instanceof InputError || error?.status) return { status: error.status, data: { error: error.message } };
       return { status: 503, data: { error: "クラウド保存に接続できませんでした。再試行してください。続く場合はFirestoreの接続設定・権限を確認してください。" } };
     }
   };
 }
-module.exports = { createStore, createAccountHandler, normalizeSettings, normalizeProfile, normalizeResult, HISTORY_LIMIT, PREFECTURES };
+module.exports = { createStore, createAccountHandler, normalizeSettings, normalizeProfile, normalizePlan, effectivePlanType, normalizeResult, HISTORY_LIMIT, PREFECTURES };

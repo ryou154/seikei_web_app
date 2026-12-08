@@ -1,6 +1,11 @@
+const clinicAuthMode = document.body?.dataset.clinicAuth ||
+  (/^\/clinic-partner-(login|register)\.html$/.test(location.pathname) ? "public" :
+    location.pathname === "/clinic-partner.html" ? "private" : undefined);
+const isClinicLoginPage = location.pathname === "/clinic-partner-login.html";
+const isClinicEmailLink = isClinicLoginPage && /(?:^|[?&])mode=signIn(?:&|$)/.test(location.search || "");
 const status = document.getElementById("auth-status") || document.getElementById("mypage-status");
 const main = document.getElementById("app-content");
-const isLoginPage = location.pathname.endsWith("/login.html") ||
+const isLoginPage = clinicAuthMode === "public" || location.pathname.endsWith("/login.html") ||
   location.pathname === "/index.html" || location.pathname === "/";
 let authorizedUid = null;
 let generation = 0;
@@ -26,7 +31,23 @@ function dispatch(name) {
 function redirectToLogin() {
   if (isLoginPage || redirectingToLogin) return;
   redirectingToLogin = true;
-  location.replace("/login.html");
+  const reservation = location.pathname === "/clinic-reservation.html"
+    ? reservationDestination(location.pathname + (location.search || "")) : "";
+  location.replace(clinicAuthMode ? "/clinic-partner-login.html" :
+    "/login.html" + (reservation ? "?next=" + encodeURIComponent(reservation) : ""));
+}
+
+function reservationDestination(value) {
+  // Only the local reservation page is a valid return destination.
+  if (!/^\/clinic-reservation\.html\?clinic=[a-zA-Z0-9_-]{1,128}(?:&treatment=[^&#]*)?$/.test(value || "")) return "";
+  const params = new URLSearchParams(value.split("?")[1]);
+  if ((params.get("treatment") || "").length > 300) return "";
+  return value;
+}
+
+function userLoginDestination() {
+  const next = new URLSearchParams(location.search || "").get("next");
+  return reservationDestination(next) || "/home.html";
 }
 
 function updateLoginElements(user) {
@@ -113,19 +134,27 @@ async function checkSession(user, forceRefresh = false) {
   try {
     const session = await authorizeUser(user, forceRefresh);
     if (currentGeneration !== generation || auth.currentUser?.uid !== user.uid) return false;
-    if (previouslyAuthorizedUid && previouslyAuthorizedUid !== user.uid) {
+    if (previouslyAuthorizedUid && previouslyAuthorizedUid !== user.uid && !isClinicEmailLink) {
       lock("アカウントを切り替えました。画面を更新しています…");
       location.reload();
       completeReady(false);
       return false;
     }
     authorizedUid = session.uid;
+    try {
+      if (!window.PlanPolicy) await import("./plan-policy.js");
+      await window.PlanPolicy?.initialize?.();
+    } catch (error) {
+      console.error("Failed to load the account plan", error);
+      window.PlanPolicy?.reset?.();
+    }
     if (main) main.hidden = false;
     if (status && isLoginPage) status.textContent = "ログインしました。";
     completeReady(true);
     dispatch("auth-state-changed");
     dispatch("app-authorized");
-    if (isLoginPage) location.replace("/home.html");
+    if (isClinicLoginPage && !isClinicEmailLink) location.replace("/clinic-partner.html");
+    else if (isLoginPage && !clinicAuthMode) location.replace(userLoginDestination());
     return true;
   } catch (error) {
     if (currentGeneration !== generation || auth.currentUser?.uid !== user.uid) return false;
@@ -188,7 +217,7 @@ try {
     async fetch(url, options = {}) {
       const user = auth.currentUser;
       if (!authorizedUid || user?.uid !== authorizedUid) throw new Error("ログインしてください。");
-      const { forceRefresh = false, ...requestOptions } = options;
+      const { forceRefresh = false, preserveSessionOnForbidden = false, ...requestOptions } = options;
       const send = async (refresh) => {
         const token = await user.getIdToken(refresh);
         if (auth.currentUser?.uid !== user.uid || authorizedUid !== user.uid) throw new Error("ログインが変更されました。");
@@ -198,9 +227,9 @@ try {
       };
       let response = await send(forceRefresh);
       if (response.status === 401 && !forceRefresh) response = await send(true);
-      if (response.status === 401 || response.status === 403) {
+      if (response.status === 401 || (response.status === 403 && !preserveSessionOnForbidden)) {
         lock("ログインまたは利用権限を確認できません。ログイン画面から再試行してください。");
-        if (main) location.replace("/login.html");
+        if (main) redirectToLogin();
         throw new Error("ログインまたは利用権限を確認できません。");
       }
       return response;

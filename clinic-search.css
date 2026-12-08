@@ -146,3 +146,15 @@ body.clinic-modal-open { overflow:hidden; }
   body.clinic-page .common-navigation__links li { flex:1 1 auto; min-width:0; }
   body.clinic-page .common-navigation__links a { width:100%; }
 }
+
+.clinic-panel .clinic-procedure-conditions > p { white-space:pre-line; }
+.clinic-panel .detail-field.clinic-procedure-card { padding:0; margin:12px 0; border:0; }
+.clinic-panel .clinic-procedure-booking { display:grid; grid-template-columns:minmax(0,1fr) 18px; align-items:center; gap:18px; width:100%; box-sizing:border-box; padding:16px 20px; border:1px solid var(--line); border-radius:12px; background:var(--panel); color:var(--ink); text-decoration:none; cursor:pointer; transition:background .15s ease,border-color .15s ease; }
+.clinic-panel .clinic-procedure-booking:hover { background:var(--soft); border-color:var(--primary-dark); }
+.clinic-panel .clinic-procedure-booking:focus-visible { outline:3px solid var(--primary-dark); outline-offset:3px; }
+.clinic-panel .clinic-procedure-booking-body { min-width:0; overflow-wrap:anywhere; }
+.clinic-panel .clinic-procedure-booking h4 { font-size:1rem; }
+.clinic-panel .clinic-procedure-booking .note { font-size:.8rem; }
+@media(max-width:600px) {
+  .clinic-panel .clinic-procedure-booking { padding:14px 12px; gap:10px; }
+}

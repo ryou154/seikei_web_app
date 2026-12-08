@@ -1,7 +1,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { EventEmitter } = require("node:events");
-const { createAccountHandler, normalizeSettings, normalizeProfile, HISTORY_LIMIT } = require("../account-store");
+const { createAccountHandler, normalizeSettings, normalizeProfile, normalizePlan, effectivePlanType, HISTORY_LIMIT } = require("../account-store");
 function profile() {
   return {
     gender: "female", style: "natural", eye: "double", nose: "high", face: "vline",
@@ -28,6 +28,8 @@ function fakeStore() {
     async profile(uid) { return state.get(key(uid, "profile")) || null; },
     async saveProfile(uid, value) { state.set(key(uid, "profile"), value); return value; },
     async deleteProfile(uid) { state.delete(key(uid, "profile")); },
+    async plan(uid) { return state.get(key(uid, "plan")) || null; },
+    async savePlan(uid, value) { state.set(key(uid, "plan"), value); return value; },
     async settings(uid) { return state.get(key(uid, "settings")) || null; },
     async saveSettings(uid, value) { state.set(key(uid, "settings"), value); return value; },
     async deleteSettings(uid) { state.delete(key(uid, "settings")); },
@@ -88,6 +90,30 @@ test("settings use verified uid and remain isolated", async () => {
   assert.equal((await handlerA(req("PUT", "/api/account/settings", body))).status, 200);
   assert.equal((await handlerB(req("GET", "/api/account/settings"))).data.settings, null);
   assert.equal((await handlerA(req("GET", "/api/account/settings"))).data.settings.requestText, "a");
+});
+test("plan selections persist per authenticated account and cancellation keeps the paid term", async () => {
+  const store = fakeStore();
+  const handlerA = createAccountHandler({ authenticate: async () => ({ uid: "a" }), getStore: () => store });
+  const handlerB = createAccountHandler({ authenticate: async () => ({ uid: "b" }), getStore: () => store });
+  const selected = await handlerA(req("PUT", "/api/account/plan", { planType: "annual" }));
+  assert.equal(selected.status, 200);
+  assert.equal(selected.data.effectivePlanType, "trial");
+  assert.equal((await handlerB(req("GET", "/api/account/plan"))).data.plan, null);
+  const read = await handlerA(req("GET", "/api/account/plan"));
+  assert.equal(read.data.plan.planType, "annual");
+  assert.equal(read.data.effectivePlanType, "trial");
+  const cancelled = await handlerA(req("PUT", "/api/account/plan", { cancel: true }));
+  assert.equal(cancelled.status, 200);
+  assert.equal(cancelled.data.plan.cancelled, true);
+  assert.equal(cancelled.data.plan.endsAt, selected.data.plan.endsAt);
+  assert.equal((await handlerA(req("PUT", "/api/account/plan", { planType: "forged" }))).status, 400);
+});
+test("an active trial grants paid entitlements even when legacy data says free", () => {
+  const now = Date.now();
+  const activeTrial = { planType: "free", trialStartedAt: now - 1000 };
+  assert.equal(effectivePlanType(activeTrial, now), "trial");
+  assert.equal(effectivePlanType({ ...activeTrial, trialStartedAt: now - 31 * 24 * 60 * 60 * 1000 }, now), "free");
+  assert.equal(normalizePlan({ planType: "free" }, activeTrial, now).trialStartedAt, null);
 });
 test("history supports idempotent save, limit and deletion", async () => {
   const { handler } = setup();

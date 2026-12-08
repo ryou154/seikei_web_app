@@ -1976,9 +1976,29 @@ body[data-auth-page="register"] .auth-buttons { align-items: center; }
 #manual-capture-button { display: none; }
 #open-crop:disabled { display: none; }
 
+/* Clinic entry bubble in the login heading's right-hand space. */
+.login-page .app-header { display:grid; grid-template-columns:minmax(0,1fr) auto; column-gap:24px; align-items:center; }
+.login-page .app-header > .eyebrow { grid-column:1; grid-row:1; }
+.login-page .app-header > .lead { grid-column:1; grid-row:2; }
+.login-page .clinic-entry-bubble { grid-column:2; grid-row:1 / span 2; width:320px; box-sizing:border-box; padding:16px 20px; border:1px solid #9bcbd8; border-radius:16px 16px 5px 16px; background:#eaf8fb; color:#285266; box-shadow:0 9px 22px rgba(55,105,132,.18); }
+.login-page .clinic-entry-bubble > p { margin:0 0 9px; font-size:16px; font-weight:800; line-height:1.3; }
+.login-page .clinic-entry-bubble nav { display:flex; flex-direction:column; gap:0; }
+.login-page .clinic-entry-bubble a { display:flex; align-items:center; justify-content:space-between; gap:7px; min-height:30px; color:#285266; font-size:14px; font-weight:800; line-height:1.3; text-decoration:none; }
+.login-page .clinic-entry-bubble a:hover { color:#134858; text-decoration:underline; text-underline-offset:4px; }
+.login-page .clinic-entry-bubble a:focus-visible { outline:3px solid #408fa7; outline-offset:3px; border-radius:4px; }
+@media(max-width:680px) { .login-page .app-header { grid-template-columns:minmax(0,1fr); } .login-page .clinic-entry-bubble { grid-column:1; grid-row:3; justify-self:end; width:auto; max-width:100%; margin-top:16px; } .login-page .clinic-entry-bubble a { min-height:44px; } }
 /* Seven-view After controls: 45-degree and true side-profile buttons share
    the same scan data but request different generated view directions. */
-.directional-after-controls { grid-template-columns: repeat(3, 72px); grid-template-rows: repeat(3, 48px); }
+.directional-after-controls {
+  display: grid;
+  width: max-content;
+  max-width: 100%;
+  margin: 12px auto;
+  grid-template-columns: repeat(3, 72px);
+  grid-template-rows: repeat(3, 48px);
+  gap: 4px;
+}
+.directional-generation-summary { margin: 10px 0 0; color: var(--muted); font-size: .86rem; }
 .directional-after-controls .direction-left90 { grid-column: 1; grid-row: 1; }
 .directional-after-controls .direction-up { grid-column: 2; grid-row: 1; }
 .directional-after-controls .direction-right90 { grid-column: 3; grid-row: 1; }

@@ -50,14 +50,14 @@ test('integrated list, detail, prefecture filters, demo states and authenticatio
   assert.equal(standalone('#app-content[hidden]').length,1);
   assert.equal(standalone('script[src="auth-core.js"]').length,1);
   assert.equal(standalone('input[name="dataMode"]').val(),'backend');
-  assert.equal(standalone('#simulate-button').length,0);
+  assert.equal(standalone('#simulate-button').length,0);assert.equal(standalone('select[name=hasPricing]').length,0);assert.equal(standalone('select[name=verificationStatus]').length,0);
   assert.equal(panel.find('#clinic-search-form').length,1);
   const {context,nodes,fields,events,classes,submit}=harness();await flush();assert.equal(nodes['hospital-list'].children.length,3);
   assert.ok(classes.has('clinic-view'));context.window.location.hash='#input-title';events.hashchange();assert.ok(!classes.has('clinic-view'));
   context.window.location.hash='#clinic-title';events.click({target:{closest:()=>true}});assert.ok(classes.has('clinic-view'));context.window.location.hash='#input-title';events.popstate();assert.ok(!classes.has('clinic-view'));
   fields.prefecture.value='東京都';fields.part.value='二重';fields.budget.value='68000';fields.days.value='14';submit();await flush();assert.match(nodes['clinic-summary'].textContent,/1院/);
-  const first=nodes['hospital-list'].children[0].querySelectorAll('button')[0];first.listeners.click();await flush();assert.equal(nodes['clinic-detail'].hidden,false);assert.match(nodes['clinic-detail'].textContent,/新宿院.*医師.*症例.*ダウンタイム.*保証/);
-  assert.match(nodes['clinic-detail'].textContent,/公式サイトで確認できませんでした/);
+  const first=nodes['hospital-list'].children[0].querySelectorAll('button')[0];first.listeners.click();await flush();assert.equal(nodes['clinic-detail'].hidden,false);assert.match(nodes['clinic-detail'].textContent,/新宿院.*医師.*症例.*ダウンタイム.*保証/s);
+  assert.doesNotMatch(nodes['clinic-detail'].textContent,/公式サイトで確認できませんでした/);
   fields.prefecture.value='鳥取県';submit();await flush();assert.match(nodes['hospital-list'].textContent,/条件に合う登録がありません/);
   context.window.ClinicSearch.clearConditions();await flush();assert.equal(nodes['hospital-list'].children.length,0);assert.equal(nodes['clinic-detail'].hidden,true);
   fields.dataMode.value='demo';fields.verificationStatus.value='verified';submit();await flush();assert.match(nodes['clinic-summary'].textContent,/2院/);assert.match(nodes['hospital-list'].textContent,/表示例：確認済み（仮）/);
@@ -94,7 +94,7 @@ test('backend detail renders field evidence, distinct official/Maps buttons and 
     downtimeAndRisks:{downtime:field('約2週間'),sideEffects:field('腫れ'),risks:field('内出血'),...meta},warrantyAndAftercare:{warranty:field('条件付き'),aftercare:field('術後相談'),...meta},sources:[meta]};
   context.window.ClinicSearch.setRepository({fetchClinics:async()=>({items:[record],total:1,page:1,limit:12}),fetchClinicDetail:async()=>record});submit();await flush();
   nodes['hospital-list'].children[0].querySelectorAll('button')[0].listeners.click();await flush();const text=nodes['clinic-detail'].textContent;
-  assert.match(text,/50,?000.*80,?000|50000〜80000/);assert.match(text,/対象者限定.*麻酔別途/);assert.match(text,/20件.*2025年1月〜12月/);assert.match(text,/確認済み/);assert.match(text,/公式サイトで確認できませんでした/);
+  assert.match(text,/50,?000.*80,?000|50000〜80000/);assert.match(text,/対象者限定.*麻酔別途/s);assert.match(text,/20件.*2025年1月〜12月/);assert.match(text,/確認済み/);assert.doesNotMatch(text,/公式サイトで確認できませんでした/);
   const links=nodes['clinic-detail'].querySelectorAll('a');assert.equal(links.filter(a=>a.textContent==='根拠の公式ページを開く').length,1);assert.equal(nodes['clinic-detail'].children[0].children.at(-1).children[0].textContent,'根拠の公式ページを開く');assert.ok(links.some(a=>a.textContent==='公式サイトを開く'&&a.href==='https://clinic.example.org/'));assert.ok(links.some(a=>a.textContent==='Google Mapsで確認する'&&a.href.startsWith('https://www.google.com/maps')));
   assert.ok(!nodes['clinic-detail'].querySelectorAll('script').length);assert.ok(text.includes('<script>display only</script>'));
 });
@@ -128,4 +128,12 @@ test('single and unmatched case photos span both columns without creating empty 
  const rows=layout(group([after,before,extra])[0]);assert.deepEqual(Array.from(rows,p=>p.column),['1','2','1 / -1']);assert.equal(rows[2].row,2);
  const unknown={...after,imageUrl:'https://clinic.example/unknown.jpg',title:'クマ治療',phase:''};assert.equal(group([after,unknown]).length,1);
  const other={...after,imageUrl:'https://clinic.example/another.jpg',sourceUrl:'https://clinic.example/case/two/',title:'術前'};assert.equal(group([after,other]).length,2);
+});
+
+test('unknown fields and empty sections are omitted while procedure and price conditions stay together',async()=>{
+ const {context,nodes,submit}=harness();await flush();const meta={sourceUrl:'https://clinic.example.org/',verifiedAt:'2026-11-01',verificationStatus:'automated'};
+ const record={id:'hidden-unknowns',name:'テスト院',prefecture:'東京都',city:'新宿区',officialUrl:meta.sourceUrl,...meta,phone:'公式サイトで確認できませんでした',doctors:[],caseInformation:null,downtimeAndRisks:null,warrantyAndAftercare:null,treatments:[{name:'二重埋没',parts:['二重'],conditions:'18歳以上',...meta}],pricing:[{treatment:'二重埋没',amount:50000,conditions:'税込・両目',monitorConditions:'写真掲載に同意した方',extraCosts:{value:'公式サイトで確認できませんでした',...meta},...meta}]};
+ context.window.ClinicSearch.setRepository({fetchClinics:async()=>({items:[record],total:1,page:1,limit:12}),fetchClinicDetail:async()=>record});submit();await flush();nodes['hospital-list'].children[0].querySelectorAll('button')[0].listeners.click();await flush();
+ const text=nodes['clinic-detail'].textContent;assert.doesNotMatch(text,/公式サイトで確認できませんでした|麻酔代・薬代などの追加費用/);assert.match(text,/施術条件.*料金条件：税込・両目.*モニター条件：写真掲載に同意した方.*18歳以上/s);
+ const headings=nodes['clinic-detail'].querySelectorAll('h3').filter(h=>!h.hidden).map(h=>h.textContent);assert.ok(!headings.includes('医師の得意分野・資格'));assert.ok(!headings.includes('症例情報'));assert.ok(!headings.includes('保証・アフターケア'));
 });

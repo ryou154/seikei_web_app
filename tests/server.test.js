@@ -8,7 +8,7 @@ before(async () => {
   child = spawn(process.execPath, ["server.js"], {
     cwd: path.join(__dirname, ".."),
     env: {
-      ...process.env, PORT: "0", GEMINI_API_KEY: "",
+      ...process.env, PORT: "0", GEMINI_API_KEY: "", CLINIC_PARTNER_ENABLE_FIRESTORE: "true",
       AUTH_ALLOWED_EMAILS: "c3337@oic.jp,c3241@oic.jp,c3122@oic.jp,c3201@oic.jp"
     },
     stdio: ["ignore", "pipe", "pipe"]
@@ -155,11 +155,19 @@ test("login page starts locked and public assets are available", async () => {
   assert.doesNotMatch(adminClinicsScript, /!content\.hidden/);
   for (const html of [login, home, app, history, mypage]) {
     assert.match(html, /id="common-navigation"/);
-    assert.match(html, /src="navigation\.js"/);
+    assert.match(html, /src="navigation\.js(?:\?[^" ]*)?"/);
     assert.match(html, /href="navigation\.css"/);
   }
   for (const file of ["/auth-client.js", "/auth-core.js", "/login-page.js", "/account-data.js", "/home.js", "/home.css", "/history-page.js", "/history-page.css", "/script.js", "/style.css", "/navigation.js", "/navigation.css", "/mypage.js", "/mypage.css", "/mypage-model.js", "/admin-clinics.js", "/admin-clinics.css", "/admin/api-usage.js", "/admin/users.html", "/admin/users.js", "/data/clinics.js", "/face-analysis.js", "/simulation-adjustments.js"]) {
     assert.equal((await fetch(base + file)).status, 200);
   }
   assert.equal((await fetch(`${base}/account-delete.js`)).status, 404);
+});
+
+test('clinic partner production pages expose only public assets and require authenticated APIs',async()=>{
+ for(const file of ['/clinic-partner.html','/clinic-partner-login.html','/clinic-partner-register.html','/clinic-reservation.html','/clinic-partner.js','/clinic-partner-auth.js','/clinic-reservation.js','/clinic-partner-shared.js','/admin/clinic-partners.html','/admin/clinic-partners.js'])assert.equal((await fetch(base+file)).status,200,file);
+ for(const file of ['/clinic-partner-service.js','/clinic-partner-api.js'])assert.equal((await fetch(base+file)).status,404,file);
+ for(const route of ['/api/partner/session','/api/partner/schedule?month=2026-11','/api/reservations','/api/reservations/profile','/api/admin/clinic-partners'])assert.equal((await fetch(base+route)).status,401,route);
+ const old=await fetch(base+'/clinic-portal-demo.html',{redirect:'manual'});assert.equal(old.status,302);assert.equal(old.headers.get('location'),'/clinic-partner.html');
+ const login=await (await fetch(base+'/clinic-partner-login.html')).text();assert.ok(login.includes('clinic-partner-auth.js'));assert.ok(!login.includes('demo@clinic.example.com'));assert.ok(!login.includes('demo-clinic-2026'));
 });
