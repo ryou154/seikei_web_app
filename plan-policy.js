@@ -9,15 +9,15 @@ function getPlanPolicy(planType = "free") { return PLAN_POLICIES[planType] || PL
 function isPaidPlan(planType = currentPlanType()) { return getPlanPolicy(planType).directions.length > 1; }
 function canUseChat(planType, used = 0) { const limit = getPlanPolicy(planType).chatLimit; return limit === Infinity || used < limit; }
 function canGenerateDirection(planType, direction) { return getPlanPolicy(planType).directions.includes(direction); }
-let subscription = null;
-let initializedUid = null;
-const labels = { free: "無料プラン", monthly: "月額プラン", annual: "年額プラン" };
 function effectivePlanType(plan, now = Date.now()) {
   if (!plan) return "free";
   if (Number(plan.endsAt) > 0 && now >= Number(plan.endsAt)) return "free";
   if (!plan.trialEndedAt && Number(plan.trialStartedAt) > 0 && now < Number(plan.trialStartedAt) + 30 * 24 * 60 * 60 * 1000) return "trial";
   return ["monthly", "annual"].includes(plan.planType) ? plan.planType : "free";
 }
+let subscription = null;
+let initializedUid = null;
+const labels = { free: "無料プラン", monthly: "月額プラン", annual: "年額プラン" };
 function legacyPlan() {
   const selected = localStorage.getItem("seikei-selected-plan");
   const planType = ["年額プラン", "プレミアム"].includes(selected) ? "annual" : ["月額プラン", "スタンダード", "無料トライアル"].includes(selected) ? "monthly" : "free";

@@ -1,7 +1,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { EventEmitter } = require("node:events");
-const { createAccountHandler, normalizeSettings, normalizeProfile, normalizePlan, effectivePlanType, HISTORY_LIMIT } = require("../account-store");
+const { createAccountHandler, normalizeSettings, normalizeProfile, normalizePlan, effectivePlanType, usagePeriod, HISTORY_LIMIT } = require("../account-store");
 function profile() {
   return {
     gender: "female", style: "natural", eye: "double", nose: "high", face: "vline",
@@ -129,7 +129,7 @@ test("plan selections persist per authenticated account and cancellation keeps t
   const cancelled = await handlerA(req("PUT", "/api/account/plan", { cancel: true }));
   assert.equal(cancelled.status, 200);
   assert.equal(cancelled.data.plan.cancelled, true);
-  assert.equal(cancelled.data.plan.endsAt, selected.data.plan.endsAt);
+  assert.equal(cancelled.data.plan.endsAt, selected.data.plan.trialStartedAt + 30 * 24 * 60 * 60 * 1000);
   assert.equal((await handlerA(req("PUT", "/api/account/plan", { planType: "forged" }))).status, 400);
 });
 test("an active trial grants paid entitlements even when legacy data says free", () => {
@@ -137,7 +137,50 @@ test("an active trial grants paid entitlements even when legacy data says free",
   const activeTrial = { planType: "free", trialStartedAt: now - 1000 };
   assert.equal(effectivePlanType(activeTrial, now), "trial");
   assert.equal(effectivePlanType({ ...activeTrial, trialStartedAt: now - 31 * 24 * 60 * 60 * 1000 }, now), "free");
-  assert.equal(normalizePlan({ planType: "free" }, activeTrial, now).trialStartedAt, null);
+  const freeSelection = normalizePlan({ planType: "free" }, activeTrial, now);
+  assert.equal(freeSelection.trialStartedAt, activeTrial.trialStartedAt);
+  assert.equal(freeSelection.trialEndedAt, now);
+  assert.equal(effectivePlanType(freeSelection, now), "free");
+});
+test("trial transitions, cancellation, expiration and re-selection use one shared entitlement rule", () => {
+  const day = 24 * 60 * 60 * 1000;
+  const start = Date.UTC(2026, 0, 1);
+  const first = normalizePlan({ planType: "monthly" }, null, start);
+  assert.equal(effectivePlanType(first, start + 10 * day), "trial");
+
+  const changed = normalizePlan({ planType: "annual" }, first, start + 10 * day);
+  assert.equal(changed.trialStartedAt, start);
+  assert.equal(effectivePlanType(changed, start + 29 * day), "trial");
+  assert.equal(effectivePlanType(changed, start + 30 * day), "annual");
+
+  const cancelledDuringTrial = normalizePlan({ cancel: true }, changed, start + 20 * day);
+  assert.equal(cancelledDuringTrial.endsAt, start + 30 * day);
+  assert.equal(effectivePlanType(cancelledDuringTrial, start + 29 * day), "trial");
+  assert.equal(effectivePlanType(cancelledDuringTrial, start + 30 * day), "free");
+
+  const cancelled = normalizePlan({ cancel: true }, changed, start + 31 * day);
+  assert.equal(cancelled.cancelled, true);
+  assert.equal(effectivePlanType(cancelled, cancelled.endsAt - 1), "annual");
+  assert.equal(effectivePlanType(cancelled, cancelled.endsAt), "free");
+
+  const expiredUncancelled = { ...changed, cancelled: false, endsAt: start + 40 * day };
+  assert.equal(effectivePlanType(expiredUncancelled, start + 40 * day), "free");
+  const renewed = normalizePlan({ planType: "annual" }, expiredUncancelled, start + 45 * day);
+  assert.equal(renewed.endsAt, start + 45 * day + 365 * day);
+  assert.equal(effectivePlanType(renewed, start + 45 * day), "annual");
+
+  const selectedFree = normalizePlan({ planType: "free" }, first, start + 5 * day);
+  const selectedPaidAgain = normalizePlan({ planType: "monthly" }, selectedFree, start + 6 * day);
+  assert.equal(effectivePlanType(selectedPaidAgain, start + 6 * day), "monthly");
+});
+test("usage periods roll over by calendar month and annual anniversary", () => {
+  const january = new Date(Date.UTC(2026, 0, 31, 14, 59));
+  const february = new Date(Date.UTC(2026, 0, 31, 15));
+  assert.equal(usagePeriod("monthly", null, january), "2026-01");
+  assert.equal(usagePeriod("monthly", null, february), "2026-02");
+  const start = Date.UTC(2025, 5, 14, 15);
+  assert.equal(usagePeriod("annual", { startedAt: start }, new Date(Date.UTC(2026, 5, 14, 14, 59))), "2025-06-15:0");
+  assert.equal(usagePeriod("annual", { startedAt: start }, new Date(Date.UTC(2026, 5, 14, 15))), "2025-06-15:1");
 });
 test("usage is server-owned, idempotent and refunded when generation fails", async () => {
   const { store, handler } = setup();
@@ -163,6 +206,18 @@ test("usage rejects exhausted free quota and migrates legacy bonus only once", a
   assert.equal((await handler(req("POST", "/api/account/usage", migration))).data.migrated, true);
   assert.equal((await handler(req("POST", "/api/account/usage", migration))).data.migrated, false);
   assert.equal((await handler(req("GET", "/api/account/usage"))).data.usage.bonusSimulations, 15);
+});
+test("test top-ups are clearly marked and unavailable to free accounts", async () => {
+  const { store, handler } = setup();
+  const free = await handler(req("POST", "/api/account/usage", { action: "addTestTopup" }));
+  assert.equal(free.status, 403);
+  assert.equal((await handler(req("GET", "/api/account/usage"))).data.usage.bonusSimulations, 0);
+  await store.savePlan("user-a", { planType: "monthly", startedAt: Date.now(), endsAt: Date.now() + 30 * 86400000, trialStartedAt: Date.now() - 31 * 86400000 });
+  const paid = await handler(req("POST", "/api/account/usage", { action: "addTestTopup" }));
+  assert.equal(paid.status, 200);
+  assert.equal(paid.data.testOnly, true);
+  assert.equal(paid.data.bonusSimulations, 15);
+  assert.equal(Object.hasOwn(paid.data, "purchase"), false);
 });
 test("history supports idempotent save, limit and deletion", async () => {
   const { handler } = setup();
