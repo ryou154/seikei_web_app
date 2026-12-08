@@ -1,6 +1,6 @@
 const { Firestore } = require("@google-cloud/firestore");
 const { authorize } = require("./auth-server");
-const { getPlanPolicy, isPaidPlan, effectivePlanType } = require("./plan-policy");
+const { getPlanPolicy, isPaidPlan, effectivePlanType, entitlementPlanType } = require("./plan-policy");
 const PARTS = ["style", "eye", "nose", "face", "mouth", "forehead"];
 const FIELDS = ["gender", ...PARTS, "imageEngine", "budget", "downtime", "clinicPriority", "priority"];
 const DETAIL_OPTIONS = new Set([
@@ -75,13 +75,14 @@ function normalizePlan(input, previous = null, now = Date.now()) {
   const planType = input.planType;
   const samePlan = previous?.planType === planType;
   if (planType === "free") return {
-    planType, startedAt: null, endsAt: null, trialStartedAt: previous?.trialStartedAt || null,
+    planType, trialPlanType: previous?.trialPlanType || null, startedAt: null, endsAt: null, trialStartedAt: previous?.trialStartedAt || null,
     trialEndedAt: effectivePlanType(previous, now) === "trial" ? now : previous?.trialEndedAt || null,
     cancelled: false, updatedAt: new Date(now).toISOString()
   };
   const keepCurrentTerm = samePlan && Number(previous?.endsAt) > now;
   return {
     planType,
+    trialPlanType: previous?.trialPlanType || planType,
     startedAt: keepCurrentTerm ? previous.startedAt : now,
     endsAt: keepCurrentTerm ? previous.endsAt : now + (planType === "annual" ? 365 : 30) * 24 * 60 * 60 * 1000,
     trialStartedAt: previous?.trialStartedAt || now,
@@ -323,7 +324,7 @@ function createAccountHandler({ authenticate = authorize, getStore, deleteImages
       if (resource === "usage") {
         if (id || method === "DELETE") return { status: 405, data: { error: "Method not allowed" } };
         const plan = await database.plan(uid);
-        const planType = effectivePlanType(plan);
+        const planType = entitlementPlanType(plan);
         const policy = getPlanPolicy(planType);
         const period = usagePeriod(planType, plan);
         if (method === "GET") return { status: 200, data: { usage: await database.usage(uid, period), planType, period, limit: policy.simulationLimit } };

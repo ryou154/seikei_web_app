@@ -12,7 +12,7 @@ const { createClinicAdminStore, createClinicAdminHandler, requireAdmin } = requi
 const { createAdminUsersHandler } = require("./admin-users");
 const { INQUIRY_CATEGORIES, createInquiryStore, clean, normalizeCategory } = require("./inquiry-store");
 const { BillingUsageError, createBillingUsageService } = require("./billing-usage");
-const { getPlanPolicy, canUseChat } = require("./plan-policy");
+const { getPlanPolicy, canUseChat, entitlementPlanType } = require("./plan-policy");
 const { createPlanAdminHandler } = require("./admin-plan-store");
 const firebaseConfig = require("./firebase-config");
 const firestore = new Firestore({ projectId: process.env.FIREBASE_PROJECT_ID || firebaseConfig.projectId, databaseId: "(default)" });
@@ -161,8 +161,8 @@ const server = http.createServer(async (request, response) => {
       return;
     }
     if (request.method === "POST" && request.url === "/api/gemini-edit") {
-      await authorize(request);
-      await handleGeminiEdit(request, response);
+      const auth = await authorize(request);
+      await handleGeminiEdit(request, response, auth);
       return;
     }
     if (request.method === "POST" && request.url === "/api/gemini-chat") {
@@ -186,7 +186,7 @@ server.listen(port, () => {
   console.log(`seikei_web_app is running at http://localhost:${server.address().port}`);
 });
 
-async function handleGeminiEdit(request, response) {
+async function handleGeminiEdit(request, response, auth) {
   if (!apiKey) {
     sendJson(response, 500, {
       error: "GEMINI_API_KEY が設定されていません。"
@@ -195,7 +195,7 @@ async function handleGeminiEdit(request, response) {
   }
 
   const body = await readJsonBody(request);
-  const planType = request.headers["x-meylon-plan"] || "free";
+  const planType = entitlementPlanType(await accountDatabase.plan(auth.uid));
   const viewDirection = body.viewDirection || "front";
   if (!new Set(["free", ...DIRECTIONAL_PLAN_TYPES]).has(planType)) {
     sendJson(response, 400, { error: "プラン情報を確認できません。" });
@@ -286,7 +286,8 @@ async function consumeServerChat(uid, planType) {
 }
 
 async function handleGeminiChat(request, response, auth) {
-  const planType = request.headers["x-meylon-plan"] || "free";
+  const accountPlan = await accountDatabase.plan(auth.uid);
+  const planType = entitlementPlanType(accountPlan);
   if (!canUseChat(planType, 0)) return sendJson(response, 403, { error: "チャット相談は有料プランまたは無料トライアルで利用できます。" });
   if (!apiKey) return sendJson(response, 500, { error: "GEMINI_API_KEY が設定されていません。" });
   const body = await readJsonBody(request);

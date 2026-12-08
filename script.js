@@ -1177,7 +1177,7 @@ simulateButton.addEventListener("click", async () => {
   if (simulateButton.disabled) return;
   try { await window.PlanPolicy?.initialize?.(); }
   catch (error) { showSimulationError(error.message || "プランを確認できませんでした。"); return; }
-  const planType = window.PlanPolicy?.currentPlanType?.() || "free";
+  const planType = window.PlanPolicy?.currentEntitlementPlanType?.() || window.PlanPolicy?.currentPlanType?.() || "free";
   const plan = window.PlanPolicy?.getPlanPolicy?.(planType);
   let usageSnapshot;
   try { usageSnapshot = await window.PlanPolicy?.getServerUsage?.(); }
@@ -1988,7 +1988,7 @@ async function createGeminiAfterImage(result, sourceImage = selectedImageData, v
     method: "POST",
     headers: {
       "Content-Type": "application/json",
-      "x-meylon-plan": window.PlanPolicy?.currentPlanType?.() || "free"
+      "x-meylon-plan": window.PlanPolicy?.currentEntitlementPlanType?.() || window.PlanPolicy?.currentPlanType?.() || "free"
     },
     body: JSON.stringify({
       image: preparedImage.data,
