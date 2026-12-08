@@ -139,7 +139,7 @@ async function showUser(user) {
   content.hidden = false;
   renderPlanStatus();
   renderPlanUsage();
-  if (!byId("mypage-plan-add")) byId("mypage-plan-cancel")?.insertAdjacentHTML("afterend", "<button id=\"mypage-plan-add\" class=\"sub-button\" type=\"button\">15回追加（580円・テスト）</button>");
+  if (!byId("mypage-plan-add")) byId("mypage-plan-cancel")?.insertAdjacentHTML("afterend", "<button id=\"mypage-plan-add\" class=\"sub-button\" type=\"button\">決済前テスト：15回追加（580円）</button>");
   const addButton = byId("mypage-plan-add");
   if (addButton && !addButton.dataset.handlerAttached) {
     addButton.dataset.handlerAttached = "true";
@@ -156,7 +156,7 @@ async function showUser(user) {
         await window.PlanPolicy.migrateServerTopups();
         const result = await window.PlanPolicy.addServerBonusSimulations();
         await renderPlanUsage();
-        message.textContent = `テスト用に15回追加しました。追加残数：${result.bonusSimulations}回`;
+        message.textContent = `決済前テストとして15回付与しました。追加残数：${result.bonusSimulations}回`;
       } catch (error) {
         message.textContent = error.message || "追加回数を保存できませんでした。再読み込みしてお試しください。";
       } finally {

@@ -1,6 +1,6 @@
 const { Firestore } = require("@google-cloud/firestore");
 const { authorize } = require("./auth-server");
-const { getPlanPolicy, isPaidPlan } = require("./plan-policy");
+const { getPlanPolicy, isPaidPlan, effectivePlanType } = require("./plan-policy");
 const PARTS = ["style", "eye", "nose", "face", "mouth", "forehead"];
 const FIELDS = ["gender", ...PARTS, "imageEngine", "budget", "downtime", "clinicPriority", "priority"];
 const DETAIL_OPTIONS = new Set([
@@ -66,40 +66,51 @@ function normalizeProfile(input) {
 function normalizePlan(input, previous = null, now = Date.now()) {
   if (!object(input)) throw new InputError("プランを選択してください。");
   if (input.cancel !== undefined) {
-    if (input.cancel !== true || !previous || previous.planType === "free") throw new InputError("解約できるプランがありません。");
-    return { ...previous, cancelled: true, updatedAt: new Date(now).toISOString() };
+    if (input.cancel !== true || !previous || effectivePlanType(previous, now) === "free") throw new InputError("解約できるプランがありません。");
+    const trialEndsAt = previous.trialStartedAt ? Number(previous.trialStartedAt) + 30 * 24 * 60 * 60 * 1000 : 0;
+    const endsAt = effectivePlanType(previous, now) === "trial" && trialEndsAt ? trialEndsAt : previous.endsAt;
+    return { ...previous, endsAt, cancelled: true, updatedAt: new Date(now).toISOString() };
   }
   if (!["free", "monthly", "annual"].includes(input.planType)) throw new InputError("プランを選択してください。");
   const planType = input.planType;
   const samePlan = previous?.planType === planType;
-  if (planType === "free") return { planType, startedAt: null, endsAt: null, trialStartedAt: null, cancelled: false, updatedAt: new Date(now).toISOString() };
+  if (planType === "free") return {
+    planType, startedAt: null, endsAt: null, trialStartedAt: previous?.trialStartedAt || null,
+    trialEndedAt: effectivePlanType(previous, now) === "trial" ? now : previous?.trialEndedAt || null,
+    cancelled: false, updatedAt: new Date(now).toISOString()
+  };
+  const keepCurrentTerm = samePlan && Number(previous?.endsAt) > now;
   return {
     planType,
-    startedAt: samePlan ? previous.startedAt : now,
-    endsAt: samePlan && previous.endsAt ? previous.endsAt : now + (planType === "annual" ? 365 : 30) * 24 * 60 * 60 * 1000,
+    startedAt: keepCurrentTerm ? previous.startedAt : now,
+    endsAt: keepCurrentTerm ? previous.endsAt : now + (planType === "annual" ? 365 : 30) * 24 * 60 * 60 * 1000,
     trialStartedAt: previous?.trialStartedAt || now,
+    trialEndedAt: previous?.trialEndedAt || null,
     cancelled: false,
     updatedAt: new Date(now).toISOString()
   };
 }
-function effectivePlanType(plan, now = Date.now()) {
-  if (!plan) return "free";
-  if (plan.cancelled && plan.endsAt && now >= plan.endsAt) return "free";
-  if (plan.trialStartedAt && now < plan.trialStartedAt + 30 * 24 * 60 * 60 * 1000) return "trial";
-  if (plan.planType === "free") return "free";
-  return plan.planType;
+const tokyoFormatter = new Intl.DateTimeFormat("en-US", {
+  timeZone: "Asia/Tokyo", year: "numeric", month: "2-digit", day: "2-digit",
+  hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23"
+});
+function tokyoDateParts(value) {
+  return Object.fromEntries(tokyoFormatter.formatToParts(value).filter((part) => part.type !== "literal").map(({ type, value: partValue }) => [type, Number(partValue)]));
+}
+function tokyoDateTimeUtc(parts, year, month, day) {
+  return Date.UTC(year, month - 1, day, parts.hour, parts.minute, parts.second) - 9 * 60 * 60 * 1000;
 }
 function usagePeriod(planType, plan, now = new Date()) {
+  const current = tokyoDateParts(now);
   if (planType === "annual") {
     const startedAt = Number(plan?.startedAt || plan?.trialStartedAt) || now.getTime();
-    const start = new Date(startedAt);
-    let year = now.getFullYear() - start.getFullYear();
-    const anniversary = new Date(start);
-    anniversary.setFullYear(now.getFullYear());
-    if (now < anniversary) year -= 1;
-    return `${start.getFullYear()}-${String(start.getMonth() + 1).padStart(2, "0")}-${String(start.getDate()).padStart(2, "0")}:${year}`;
+    const start = tokyoDateParts(new Date(startedAt));
+    let year = current.year - start.year;
+    const day = Math.min(start.day, new Date(Date.UTC(current.year, start.month, 0)).getUTCDate());
+    if (now.getTime() < tokyoDateTimeUtc(start, current.year, start.month, day)) year -= 1;
+    return `${start.year}-${String(start.month).padStart(2, "0")}-${String(start.day).padStart(2, "0")}:${year}`;
   }
-  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+  return `${current.year}-${String(current.month).padStart(2, "0")}`;
 }
 function optionalScore(value) {
   if (value === null || value === undefined) return null;
@@ -396,4 +407,4 @@ function createAccountHandler({ authenticate = authorize, getStore, deleteImages
     }
   };
 }
-module.exports = { createStore, createAccountHandler, normalizeSettings, normalizeProfile, normalizePlan, effectivePlanType, normalizeResult, HISTORY_LIMIT, PREFECTURES };
+module.exports = { createStore, createAccountHandler, normalizeSettings, normalizeProfile, normalizePlan, effectivePlanType, usagePeriod, normalizeResult, HISTORY_LIMIT, PREFECTURES };

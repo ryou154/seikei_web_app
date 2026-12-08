@@ -23,6 +23,17 @@ test("free and paid-tier entitlements share the expected direction and chat poli
   }
 });
 
+test("shared plan evaluator treats active trial, cancellation and expiration consistently", () => {
+  const now = Date.UTC(2026, 0, 1);
+  const day = 24 * 60 * 60 * 1000;
+  const trial = { planType: "monthly", startedAt: now, endsAt: now + 60 * day, trialStartedAt: now };
+  assert.equal(policy.effectivePlanType(trial, now + 29 * day), "trial");
+  assert.equal(policy.effectivePlanType({ ...trial, cancelled: true }, now + 31 * day), "monthly");
+  assert.equal(policy.effectivePlanType({ ...trial, cancelled: true, endsAt: now + 30 * day }, now + 30 * day), "free");
+  assert.equal(policy.effectivePlanType({ ...trial, endsAt: now + 30 * day }, now + 30 * day), "free");
+  assert.equal(policy.effectivePlanType({ ...trial, planType: "free", trialEndedAt: now + 2 * day }, now + 3 * day), "free");
+});
+
 test("bonus simulations remain available after the included allowance is exhausted", () => {
   const type = "monthly";
   storage.set(policy.usageKey(type), JSON.stringify({ simulations: 30, chats: 0, bonusSimulations: 2 }));

@@ -9,26 +9,25 @@ function getPlanPolicy(planType = "free") { return PLAN_POLICIES[planType] || PL
 function isPaidPlan(planType = currentPlanType()) { return getPlanPolicy(planType).directions.length > 1; }
 function canUseChat(planType, used = 0) { const limit = getPlanPolicy(planType).chatLimit; return limit === Infinity || used < limit; }
 function canGenerateDirection(planType, direction) { return getPlanPolicy(planType).directions.includes(direction); }
+function effectivePlanType(plan, now = Date.now()) {
+  if (!plan) return "free";
+  if (Number(plan.endsAt) > 0 && now >= Number(plan.endsAt)) return "free";
+  if (!plan.trialEndedAt && Number(plan.trialStartedAt) > 0 && now < Number(plan.trialStartedAt) + 30 * 24 * 60 * 60 * 1000) return "trial";
+  return ["monthly", "annual"].includes(plan.planType) ? plan.planType : "free";
+}
 let subscription = null;
 let initializedUid = null;
 const labels = { free: "無料プラン", monthly: "月額プラン", annual: "年額プラン" };
-function effectiveType(plan) {
-  if (!plan) return "free";
-  if (plan.cancelled && plan.endsAt && Date.now() >= plan.endsAt) return "free";
-  if (plan.trialStartedAt && Date.now() < plan.trialStartedAt + 30 * 24 * 60 * 60 * 1000) return "trial";
-  if (plan.planType === "free") return "free";
-  return plan.planType;
-}
 function legacyPlan() {
   const selected = localStorage.getItem("seikei-selected-plan");
   const planType = ["年額プラン", "プレミアム"].includes(selected) ? "annual" : ["月額プラン", "スタンダード", "無料トライアル"].includes(selected) ? "monthly" : "free";
-  return { planType, startedAt: Number(localStorage.getItem("meylon-plan-started-at")) || null, endsAt: Number(localStorage.getItem("meylon-plan-ends-at")) || null, trialStartedAt: Number(localStorage.getItem("meylon-trial-started-at")) || null, cancelled: localStorage.getItem("meylon-plan-cancelled") === "true" };
+  return { planType, startedAt: Number(localStorage.getItem("meylon-plan-started-at")) || null, endsAt: Number(localStorage.getItem("meylon-plan-ends-at")) || null, trialStartedAt: Number(localStorage.getItem("meylon-trial-started-at")) || null, trialEndedAt: Number(localStorage.getItem("meylon-trial-ended-at")) || null, cancelled: localStorage.getItem("meylon-plan-cancelled") === "true" };
 }
 function applySubscription(plan) {
   subscription = plan || { planType: "free", cancelled: false };
   if (subscription.planType === "free") localStorage.removeItem("seikei-selected-plan");
   else localStorage.setItem("seikei-selected-plan", labels[subscription.planType]);
-  for (const [key, value] of [["meylon-plan-started-at", subscription.startedAt], ["meylon-plan-ends-at", subscription.endsAt], ["meylon-trial-started-at", subscription.trialStartedAt]]) {
+  for (const [key, value] of [["meylon-plan-started-at", subscription.startedAt], ["meylon-plan-ends-at", subscription.endsAt], ["meylon-trial-started-at", subscription.trialStartedAt], ["meylon-trial-ended-at", subscription.trialEndedAt]]) {
     if (value) localStorage.setItem(key, String(value)); else localStorage.removeItem(key);
   }
   localStorage.setItem("meylon-plan-cancelled", String(Boolean(subscription.cancelled)));
@@ -72,9 +71,9 @@ async function cancelPlan() {
   window.dispatchEvent(new Event("plan-state-changed"));
 }
 function currentPlanType() {
-  if (initializedUid && initializedUid === window.AppAuth?.uid) return effectiveType(subscription);
+  if (initializedUid && initializedUid === window.AppAuth?.uid) return effectivePlanType(subscription);
   if (typeof window !== "undefined" && window.AppAuth?.uid) return "free";
-  return effectiveType(legacyPlan());
+  return effectivePlanType(legacyPlan());
 }
 function getSubscription() { return subscription || legacyPlan(); }
 function reset() { subscription = null; initializedUid = null; }
@@ -107,6 +106,6 @@ function refundServerSimulation(operationId, period) { return usageRequest("refu
 function addServerBonusSimulations() { return usageRequest("addTestTopup"); }
 async function migrateServerTopups() { const count = migrateLegacyBonusSimulations(); const data = await usageRequest("migrateLegacyTopup", { count }); localStorage.setItem(bonusUsageKey(), "0"); return data; }
 
-const PlanPolicy = { PLAN_POLICIES, getPlanPolicy, isPaidPlan, canUseChat, canGenerateDirection, currentPlanType, initialize, setPlan, cancelPlan, getSubscription, reset, usageKey, getUsage, canConsumeSimulation, consumeSimulation, consumeChat, addBonusSimulations, getServerUsage, consumeServerSimulation, refundServerSimulation, addServerBonusSimulations, migrateServerTopups };
+const PlanPolicy = { PLAN_POLICIES, getPlanPolicy, isPaidPlan, canUseChat, canGenerateDirection, effectivePlanType, currentPlanType, initialize, setPlan, cancelPlan, getSubscription, reset, usageKey, getUsage, canConsumeSimulation, consumeSimulation, consumeChat, addBonusSimulations, getServerUsage, consumeServerSimulation, refundServerSimulation, addServerBonusSimulations, migrateServerTopups };
 if (typeof window !== "undefined") window.PlanPolicy = PlanPolicy;
 if (typeof module !== "undefined") module.exports = PlanPolicy;
