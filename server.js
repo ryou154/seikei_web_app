@@ -166,8 +166,8 @@ const server = http.createServer(async (request, response) => {
       return;
     }
     if (request.method === "POST" && request.url === "/api/gemini-chat") {
-      await authorize(request);
-      await handleGeminiChat(request, response);
+      const auth = await authorize(request);
+      await handleGeminiChat(request, response, auth);
       return;
     }
 
@@ -271,9 +271,24 @@ async function handleGeminiEdit(request, response) {
   });
 }
 
-async function handleGeminiChat(request, response) {
+async function consumeServerChat(uid, planType) {
+  if (planType === "annual") return true;
+  if (planType !== "trial" && planType !== "monthly") return false;
+  const month = new Date().toISOString().slice(0, 7);
+  const usageRef = firestore.collection("chatUsage").doc(`${uid}_${planType}_${month}`);
+  return firestore.runTransaction(async (transaction) => {
+    const snapshot = await transaction.get(usageRef);
+    const used = Number(snapshot.exists ? snapshot.data()?.count : 0) || 0;
+    if (used >= 5) return false;
+    transaction.set(usageRef, { uid, planType, month, count: used + 1, updatedAt: new Date() }, { merge: true });
+    return true;
+  });
+}
+
+async function handleGeminiChat(request, response, auth) {
   const planType = request.headers["x-meylon-plan"] || "free";
   if (!canUseChat(planType, 0)) return sendJson(response, 403, { error: "チャット相談は有料プランまたは無料トライアルで利用できます。" });
+  if (!await consumeServerChat(auth.uid, planType)) return sendJson(response, 429, { error: "今月のチャット相談回数（5回）を使い切りました。" });
   if (!apiKey) return sendJson(response, 500, { error: "GEMINI_API_KEY が設定されていません。" });
   const body = await readJsonBody(request);
   const messages = Array.isArray(body.messages) ? body.messages.slice(-12) : [];
