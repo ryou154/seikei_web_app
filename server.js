@@ -34,6 +34,8 @@ const handlePlanAdmin = createPlanAdminHandler({ firestore, authenticate: (reque
 const port = Number(process.env.PORT || 3000);
 const apiKey = process.env.GEMINI_API_KEY;
 const root = __dirname;
+const GEMINI_VIEW_DIRECTIONS = new Set(["front", "left45", "right45", "left90", "right90", "up", "down"]);
+const DIRECTIONAL_PLAN_TYPES = new Set(["trial", "monthly", "annual"]);
 const mimeTypes = {
   ".html": "text/html; charset=utf-8",
   ".css": "text/css; charset=utf-8",
@@ -192,6 +194,20 @@ async function handleGeminiEdit(request, response) {
   }
 
   const body = await readJsonBody(request);
+  const planType = request.headers["x-meylon-plan"] || "free";
+  const viewDirection = body.viewDirection || "front";
+  if (!new Set(["free", ...DIRECTIONAL_PLAN_TYPES]).has(planType)) {
+    sendJson(response, 400, { error: "プラン情報を確認できません。" });
+    return;
+  }
+  if (!GEMINI_VIEW_DIRECTIONS.has(viewDirection)) {
+    sendJson(response, 400, { error: "生成方向を確認してください。" });
+    return;
+  }
+  if (planType === "free" && viewDirection !== "front") {
+    sendJson(response, 403, { error: "無料プランでは正面画像のみ生成できます。" });
+    return;
+  }
   const image = parseDataUrl(body.image);
   const scanReferences = Array.isArray(body.scanReferences)
     ? body.scanReferences.slice(0, 61).map((reference) => ({

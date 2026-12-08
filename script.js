@@ -1989,7 +1989,8 @@ async function createGeminiAfterImage(result, sourceImage = selectedImageData, v
   const response = await window.AppAuth.fetch("/api/gemini-edit", {
     method: "POST",
     headers: {
-      "Content-Type": "application/json"
+      "Content-Type": "application/json",
+      "x-meylon-plan": window.PlanPolicy?.currentPlanType?.() || "free"
     },
     body: JSON.stringify({
       image: preparedImage.data,
