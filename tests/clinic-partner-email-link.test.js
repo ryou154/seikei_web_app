@@ -16,6 +16,28 @@ const store = () => {
     removeItem: (key) => values.delete(key),
   };
 };
+
+test("a fresh phone can complete a link without the sending device's storage", async () => {
+  const { finishClinicEmailLink } = await helper();
+  const auth = { currentUser: null };
+  const phoneStorage = store();
+  let used = 0;
+  const result = await finishClinicEmailLink({
+    auth, storage: phoneStorage, email: " clinic@example.invalid ", href: "https://public.example/clinic-partner-login.html?mode=signIn&oobCode=test",
+    sdk: {
+      isSignInWithEmailLink: () => true,
+      signInWithEmailLink: async (a, email, href) => {
+        assert.equal(a, auth);
+        assert.equal(email, "clinic@example.invalid");
+        assert.ok(href.startsWith("https://public.example/"));
+        used++;
+        return {user:{uid:"clinic-user"}};
+      },
+    },
+  });
+  assert.equal(used, 1);
+  assert.equal(result.user.uid, "clinic-user");
+});
 test("Firebase sends only to the signed-in verified account with a fixed login continuation", async () => {
   const { sendClinicLoginLink, storedClinicEmail } = await helper();
   const storage = store();

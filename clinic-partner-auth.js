@@ -121,8 +121,10 @@ async function sendLoginNotice() {
       origin: location.origin,
       storage: localStorage,
     });
-    status.textContent =
-      "登録したメールアドレスにログイン用リンクを送信しました。メール内のリンクからクリニック画面へログインしてください。";
+    const localOnly = ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
+    status.textContent = localOnly
+      ? "ログイン用リンクを送信しました。この確認用リンクは同じPCで開いてください。スマートフォンで試す場合は、本番サイトから申請してください。"
+      : "登録したメールアドレスにログイン用リンクを送信しました。スマートフォンでも開けます。リンク先で登録メールアドレスを入力し、パスワードを設定してください。";
     button.textContent = "ログイン用メールをもう一度送る";
   } catch (e) {
     status.textContent =
