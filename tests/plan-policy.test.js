@@ -42,6 +42,20 @@ test("trial add-on simulations can be used after the trial allowance is exhauste
   assert.deepEqual(policy.getUsage(type), { simulations: 10, chats: 0, bonusSimulations: 14 });
 });
 
+test("legacy top-ups survive switching from trial to monthly and remain paid-only", () => {
+  storage.set("meylon-plan-bonus:anonymous", "0");
+  storage.set(policy.usageKey("trial"), JSON.stringify({ simulations: 10, chats: 0, bonusSimulations: 2 }));
+  storage.set(policy.usageKey("monthly"), JSON.stringify({ simulations: 30, chats: 0, bonusSimulations: 0 }));
+
+  assert.equal(policy.getUsage("trial").bonusSimulations, 2);
+  assert.equal(policy.canConsumeSimulation("monthly"), true);
+  assert.equal(policy.consumeSimulation("monthly"), true);
+  assert.equal(policy.getUsage("monthly").bonusSimulations, 1);
+
+  storage.set(policy.usageKey("free"), JSON.stringify({ simulations: 10, chats: 0, bonusSimulations: 0 }));
+  assert.equal(policy.canConsumeSimulation("free"), false);
+});
+
 test("annual allowance uses the subscription anniversary rather than calendar year", () => {
   storage.set("meylon-plan-started-at", String(new Date(2026, 5, 14).getTime()));
   assert.match(policy.usageKey("annual"), /^meylon-plan-usage:annual:2026-06-14:/);
