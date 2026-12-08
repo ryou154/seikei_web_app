@@ -36,6 +36,7 @@ const apiKey = process.env.GEMINI_API_KEY;
 const root = __dirname;
 const GEMINI_VIEW_DIRECTIONS = new Set(["front", "left45", "right45", "left90", "right90", "up", "down"]);
 const DIRECTIONAL_PLAN_TYPES = new Set(["trial", "monthly", "annual"]);
+const GEMINI_IMAGE_MIME_TYPES = new Set(["image/png", "image/jpeg", "image/webp"]);
 const mimeTypes = {
   ".html": "text/html; charset=utf-8",
   ".css": "text/css; charset=utf-8",
@@ -209,12 +210,27 @@ async function handleGeminiEdit(request, response) {
     return;
   }
   const image = parseDataUrl(body.image);
-  const scanReferences = Array.isArray(body.scanReferences)
-    ? body.scanReferences.slice(0, 61).map((reference) => ({
-      direction: clean(reference?.direction, 20),
-      image: parseDataUrl(reference?.image)
-    })).filter((reference) => reference.image)
-    : [];
+  const references = Array.isArray(body.scanReferences) ? body.scanReferences : [];
+  if (references.length > GEMINI_VIEW_DIRECTIONS.size) {
+    sendJson(response, 400, { error: "参照画像は7方向まで指定できます。" });
+    return;
+  }
+  const scanReferences = [];
+  const seenDirections = new Set();
+  for (const reference of references) {
+    const direction = typeof reference?.direction === "string" ? reference.direction.trim() : "";
+    if (!GEMINI_VIEW_DIRECTIONS.has(direction) || seenDirections.has(direction)) {
+      sendJson(response, 400, { error: "参照画像の方向が正しくないか、同じ方向が重複しています。" });
+      return;
+    }
+    try {
+      scanReferences.push({ direction, image: parseDataUrl(reference.image) });
+    } catch {
+      sendJson(response, 400, { error: "参照画像の形式が正しくありません。PNG・JPEG・WebPを使用してください。" });
+      return;
+    }
+    seenDirections.add(direction);
+  }
   const prompt = buildGeminiPrompt(body);
   const retryPrompt = buildGeminiPrompt(body, { compact: true });
   const aspectRatio = normalizeAspectRatio(body.aspectRatio);
@@ -666,8 +682,12 @@ function parseDataUrl(dataUrl) {
     throw new Error("画像データが正しくありません。");
   }
 
+  const mimeType = match[1].toLowerCase();
+  if (!GEMINI_IMAGE_MIME_TYPES.has(mimeType)) {
+    throw new Error("PNG・JPEG・WebP形式の画像を使用してください。");
+  }
   return {
-    mimeType: match[1],
+    mimeType,
     base64: match[2]
   };
 }

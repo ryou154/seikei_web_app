@@ -1977,11 +1977,9 @@ async function createGeminiAfterImage(result, sourceImage = selectedImageData, v
   const preparedImage = await resizeImageForGemini(sourceImage);
   const scanViews = result.faceAnalysis?.scan?.views || {};
   const scanReferenceEntries = Object.entries(scanViews).flatMap(([direction, view]) => {
-    const frames = Array.isArray(view?.burstFrames) && view.burstFrames.length
-      ? view.burstFrames
-      : [{ imageData: view?.imageData }];
-    return frames.filter((frame) => frame?.imageData).map((frame) => ({ direction, imageData: frame.imageData }));
-  });
+    const imageData = view?.imageData || view?.burstFrames?.find((frame) => frame?.imageData)?.imageData;
+    return imageData ? [{ direction, imageData }] : [];
+  }).slice(0, 7);
   const scanReferences = (await Promise.all(scanReferenceEntries.map(async ({ direction, imageData }) => {
     const prepared = await resizeImageForGemini(imageData);
     return { direction, image: prepared.data };
