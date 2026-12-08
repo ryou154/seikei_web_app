@@ -4,7 +4,7 @@ const byId = (id) => document.getElementById(id);
 let busy = false;
 let profileEditing = false;
 function renderPlanStatus() { const type = window.PlanPolicy?.currentPlanType?.() || "free"; const labels = { free: "無料プラン", trial: "無料トライアル", monthly: "月額プラン", annual: "年額プラン" }; const plan = window.PlanPolicy?.getSubscription?.() || {}; const ends = Number(plan.endsAt) || 0; const cancelled = Boolean(plan.cancelled); byId("mypage-plan-name").textContent = labels[type]; byId("mypage-plan-ends").textContent = ends ? new Date(ends).toLocaleDateString("ja-JP") : "期限なし"; byId("mypage-plan-status").textContent = cancelled ? "次回更新停止済み" : "利用中"; byId("mypage-plan-cancel").disabled = type === "free" || cancelled; if (byId("mypage-plan-add")) byId("mypage-plan-add").disabled = type === "free"; }
-function renderPlanUsage() { const type = window.PlanPolicy?.currentPlanType?.() || "free"; const policy = window.PlanPolicy?.getPlanPolicy?.(type); const usage = window.PlanPolicy?.getUsage?.(type); if (!policy || !usage) return; byId("mypage-plan-usage").textContent = `利用数：${usage.simulations}/${policy.simulationLimit}回 / 追加残数：${usage.bonusSimulations}回`; }
+async function renderPlanUsage() { try { let data = await window.PlanPolicy?.getServerUsage?.(); if (!data) return; if (window.PlanPolicy.isPaidPlan(data.planType)) { await window.PlanPolicy.migrateServerTopups(); data = await window.PlanPolicy.getServerUsage(); } byId("mypage-plan-usage").textContent = `利用数：${data.usage.simulations || 0}/${data.limit}回 / 追加残数：${data.usage.bonusSimulations || 0}回`; } catch { byId("mypage-plan-usage").textContent = "利用状況を確認できませんでした。再読み込みしてください。"; } }
 
 function setStatus(id, message, isError = false) {
   const target = byId(id);
@@ -153,9 +153,10 @@ async function showUser(user) {
           message.textContent = "追加シミュレーションは有料プランで利用できます。";
           return;
         }
-        const total = window.PlanPolicy.addBonusSimulations(15, type);
-        renderPlanUsage();
-        message.textContent = `テスト用に15回追加しました。追加残数：${total}回`;
+        await window.PlanPolicy.migrateServerTopups();
+        const result = await window.PlanPolicy.addServerBonusSimulations();
+        await renderPlanUsage();
+        message.textContent = `テスト用に15回追加しました。追加残数：${result.bonusSimulations}回`;
       } catch (error) {
         message.textContent = error.message || "追加回数を保存できませんでした。再読み込みしてお試しください。";
       } finally {

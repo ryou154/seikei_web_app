@@ -1160,8 +1160,11 @@ simulateButton.addEventListener("click", async () => {
   await window.PlanPolicy?.initialize?.();
   const planType = window.PlanPolicy?.currentPlanType?.() || "free";
   const plan = window.PlanPolicy?.getPlanPolicy?.(planType);
-  const usage = window.PlanPolicy?.getUsage?.(planType);
-  if (plan && !window.PlanPolicy?.canConsumeSimulation?.(planType)) {
+  let usageSnapshot;
+  try { usageSnapshot = await window.PlanPolicy?.getServerUsage?.(); }
+  catch (error) { showSimulationError(error.message || "利用回数を確認できませんでした。再読み込みしてください。"); return; }
+  const usage = usageSnapshot?.usage;
+  if (plan && usageSnapshot && Number(usage?.simulations || 0) >= Number(usageSnapshot.limit || plan.simulationLimit) && !(window.PlanPolicy?.isPaidPlan?.(planType) && Number(usage?.bonusSimulations || 0) > 0)) {
     showSimulationError(`現在のプランのシミュレーション回数（${plan.simulationLimit}回）を使い切りました。プラン変更または回数追加をご利用ください。`);
     return;
   }
@@ -1169,6 +1172,8 @@ simulateButton.addEventListener("click", async () => {
   const originalLabel = simulateButton.textContent;
   simulateButton.textContent = "シミュレーション準備中…";
   setSimulationStatus("入力内容を確認しています…");
+  let operationId = null;
+  let usagePeriod = null;
   try {
     const selectedDetailText = [...document.querySelectorAll('input[name="detail-option"]:checked')]
       .map((input) => input.closest("label")?.textContent?.trim() || input.value)
@@ -1200,10 +1205,9 @@ simulateButton.addEventListener("click", async () => {
       return;
     }
 
-    if (typeof window.PlanPolicy?.consumeSimulation === "function" && !window.PlanPolicy.consumeSimulation(planType)) {
-      showSimulationError("シミュレーション回数を確認できませんでした。画面を再読み込みしてください。");
-      return;
-    }
+    operationId = globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2, 18)}`;
+    const consumed = await window.PlanPolicy?.consumeServerSimulation?.(operationId);
+    usagePeriod = consumed?.period || null;
     latestResult = createSimulationResult(requestText, planType);
     setSimulationStep("result");
     setSimulationStatus("顔画像を解析しています…");
@@ -1211,7 +1215,9 @@ simulateButton.addEventListener("click", async () => {
     // user started from above or below it.
     scrollToSimulationResult(resultPanel);
     await renderResult(latestResult);
+    if (latestResult.generationStatus === "fallback") await window.PlanPolicy?.refundServerSimulation?.(operationId, usagePeriod);
   } catch (error) {
+    if (operationId && usagePeriod) { try { await window.PlanPolicy?.refundServerSimulation?.(operationId, usagePeriod); } catch {} }
     console.error("Simulation failed", error, {
       name: error?.name,
       message: error?.message,

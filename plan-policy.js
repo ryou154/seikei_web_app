@@ -100,7 +100,13 @@ function canConsumeSimulation(planType = currentPlanType()) { const usage = getU
 function consumeSimulation(planType = currentPlanType()) { const usage = getUsage(planType); const policy = getPlanPolicy(planType); if (usage.simulations < policy.simulationLimit) usage.simulations += 1; else if (isPaidPlan(planType) && usage.bonusSimulations > 0) { usage.bonusSimulations -= 1; localStorage.setItem(bonusUsageKey(), String(usage.bonusSimulations)); } else return false; localStorage.setItem(usageKey(planType), JSON.stringify({ simulations: usage.simulations, chats: usage.chats, bonusSimulations: 0 })); return true; }
 function addBonusSimulations(count = 15, planType = currentPlanType()) { if (!isPaidPlan(planType)) throw new Error("追加シミュレーションは有料プランで利用できます。"); const balance = migrateLegacyBonusSimulations() + Math.max(0, Math.floor(count)); localStorage.setItem(bonusUsageKey(), String(balance)); return balance; }
 function consumeChat(planType = currentPlanType()) { const usage = getUsage(planType); if (!canUseChat(planType, usage.chats)) return false; usage.chats += 1; localStorage.setItem(usageKey(planType), JSON.stringify(usage)); return true; }
+async function usageRequest(action, payload = {}) { const response = await window.AppAuth.fetch("/api/account/usage", { method: action ? "POST" : "GET", cache: "no-store", headers: action ? { "Content-Type": "application/json" } : {}, ...(action ? { body: JSON.stringify({ action, ...payload }) } : {}) }); const data = await response.json().catch(() => ({})); if (!response.ok) throw new Error(data.error || "利用回数を確認できませんでした。"); return data; }
+function getServerUsage() { return usageRequest(); }
+function consumeServerSimulation(operationId) { return usageRequest("consumeSimulation", { operationId }); }
+function refundServerSimulation(operationId, period) { return usageRequest("refundSimulation", { operationId, period }); }
+function addServerBonusSimulations() { return usageRequest("addTestTopup"); }
+async function migrateServerTopups() { const count = migrateLegacyBonusSimulations(); const data = await usageRequest("migrateLegacyTopup", { count }); localStorage.setItem(bonusUsageKey(), "0"); return data; }
 
-const PlanPolicy = { PLAN_POLICIES, getPlanPolicy, isPaidPlan, canUseChat, canGenerateDirection, currentPlanType, initialize, setPlan, cancelPlan, getSubscription, reset, usageKey, getUsage, canConsumeSimulation, consumeSimulation, consumeChat, addBonusSimulations };
+const PlanPolicy = { PLAN_POLICIES, getPlanPolicy, isPaidPlan, canUseChat, canGenerateDirection, currentPlanType, initialize, setPlan, cancelPlan, getSubscription, reset, usageKey, getUsage, canConsumeSimulation, consumeSimulation, consumeChat, addBonusSimulations, getServerUsage, consumeServerSimulation, refundServerSimulation, addServerBonusSimulations, migrateServerTopups };
 if (typeof window !== "undefined") window.PlanPolicy = PlanPolicy;
 if (typeof module !== "undefined") module.exports = PlanPolicy;
