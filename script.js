@@ -112,6 +112,7 @@ const clinicPriorityInput = document.getElementById("clinic-priority");
 const priorityInput = document.getElementById("priority");
 const simulateButton = document.getElementById("simulate-button");
 const simulationStatus = document.getElementById("simulation-status");
+const simulationProgress = document.getElementById("simulation-progress");
 const simulationError = document.getElementById("simulation-error");
 const capturePanel = document.querySelector(".capture-panel");
 const conditionsPanel = document.querySelector(".conditions-panel");
@@ -166,6 +167,15 @@ function setSimulationStep(step) {
 function setSimulationStatus(message) {
   if (simulationStatus) simulationStatus.textContent = message || "";
   simulationError?.classList.add("hidden");
+}
+function setSimulationProgress(completed, total = 7) {
+  if (!simulationProgress) return;
+  const safeCompleted = Math.max(0, Math.min(total, completed));
+  const percentage = Math.round((safeCompleted / total) * 100);
+  simulationProgress.hidden = safeCompleted >= total;
+  simulationProgress.textContent = safeCompleted >= total
+    ? ""
+    : `${percentage}%生成中（${safeCompleted}/${total}方向）`;
 }
 
 function showSimulationError(message) {
@@ -1533,6 +1543,7 @@ async function renderResult(result) {
   resultContent.classList.remove("hidden");
   setSimulationStep("result");
   setSimulationStatus("顔の特徴を解析しています…");
+  setSimulationProgress(0);
   saveButton.disabled = true;
 
   result.beforeImage = selectedImageData;
@@ -1549,6 +1560,7 @@ async function renderResult(result) {
 
   try {
     setSimulationStatus("After画像を生成しています…");
+    setSimulationProgress(0);
     let generatedImage;
     if (result.profile.imageEngine === "gemini") {
       const generated = await createGeminiAfterImage(result);
@@ -1563,7 +1575,7 @@ async function renderResult(result) {
     if (!stillCurrent()) return;
     result.afterImage = generatedImage;
     setSimulationStatus("全方向のAfter画像を生成しています…");
-    const generatedViews = await generateDirectionalAfterImages(result, generatedImage);
+    const generatedViews = await generateDirectionalAfterImages(result, generatedImage, setSimulationProgress);
     if (!stillCurrent()) return;
     setSimulationStatus("正面のAfter画像を表示しています…");
     renderDirectionalAfterViewer(afterImage, generatedImage, result, generatedViews);
@@ -1577,6 +1589,7 @@ async function renderResult(result) {
       result.afterFaceAnalysis
     );
     setSimulationStatus("シミュレーションが完了しました。");
+    setSimulationProgress(7);
   } catch (error) {
     if (!stillCurrent()) return;
     console.error(error);
@@ -1644,10 +1657,15 @@ async function renderResult(result) {
   scrollToSimulationResult(comparisonPanel || beforeImage || resultPanel, "start");
 }
 
-async function generateDirectionalAfterImages(result, frontImage) {
+async function generateDirectionalAfterImages(result, frontImage, onProgress = () => {}) {
   const directions = ["front", "left45", "right45", "left90", "right90", "up", "down"];
   const generated = { front: frontImage };
-  if (result.profile.imageEngine !== "gemini") return generated;
+  let completed = 1;
+  onProgress(completed, directions.length);
+  if (result.profile.imageEngine !== "gemini") {
+    onProgress(directions.length, directions.length);
+    return generated;
+  }
 
   const entries = [];
   for (const direction of directions.slice(1)) {
@@ -1667,6 +1685,8 @@ async function generateDirectionalAfterImages(result, frontImage) {
         entries.push([direction, null]);
       }
     }
+    completed += 1;
+    onProgress(completed, directions.length);
   }
   entries.forEach(([direction, image]) => {
     if (image) generated[direction] = image;
