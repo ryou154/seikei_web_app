@@ -1,6 +1,6 @@
 const { authorizeSensitive } = require("./auth-server");
 const { requireAdmin } = require("./clinic-admin");
-const { PartnerError } = require("./clinic-partner-service");
+const { PartnerError, REJECTION_REASONS } = require("./clinic-partner-service");
 function readBody(request) {
   if (!/^application\/json(?:;|$)/i.test(request.headers["content-type"] || ""))
     throw new PartnerError("JSON形式で送信してください。", 415);
@@ -54,8 +54,10 @@ function createPartnerHandler({
         )
           return {
             status: 200,
-            data: { applications: await service.applications(), invitationApplications: await service.invitationApplications(), rejections: await service.rejectedApplications() },
+            data: { applications: await service.applications(), invitationApplications: await service.invitationApplications(), rejections: await service.rejectedApplications(), rejectionReasons: REJECTION_REASONS, rejectionMailConfigured: service.rejectionMailConfigured },
           };
+        const rejectionMailMatch = /^\/api\/admin\/clinic-partners\/rejections\/([a-zA-Z0-9_-]{1,128})\/email$/.exec(p);
+        if (rejectionMailMatch && request.method === "POST" && !url.search) return {status:200,data:await service.sendRejectionMail(admin,rejectionMailMatch[1])};
         const invitationMatch = /^\/api\/admin\/clinic-partners\/([a-zA-Z0-9_-]{1,128})\/login-invitation$/.exec(p);
         if (invitationMatch && request.method === "POST" && !url.search) return {status:200,data:await service.sendInvitation(admin, invitationMatch[1])};
         const match =
