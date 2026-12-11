@@ -3,6 +3,7 @@
 .env.*
 !.env.example
 node_modules
+face3d/test-data/
 .gradle
 .gradle/
 server-out.log
