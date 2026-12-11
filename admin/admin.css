@@ -193,7 +193,3 @@ body.sidebar-open .admin-sidebar-overlay { display: block; position: fixed; z-in
   .rejection-detail-fields { grid-template-columns: minmax(0, 1fr); gap: 6px; }
   .rejection-detail-fields dd { margin-bottom: 12px; }
 }
-.rejection-review-form { border-top: 1px solid #cfe3ea; padding-top: 20px; }
-.rejection-review-form textarea { width: 100%; box-sizing: border-box; resize: vertical; }
-.rejection-review-form [hidden] { display: none; }
-.rejection-mail-preview { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; max-height: 280px; overflow-y: auto; }

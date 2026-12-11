@@ -164,25 +164,13 @@ const defaultSettings = () => ({
   closedDates: [],
   services: [],
 });
-const REJECTION_REASONS = Object.freeze({
-  content_mismatch:"申請内容に相違がある",
-  identity_unconfirmed:"担当者の本人・所属を確認できない",
-  clinic_unconfirmed:"クリニックの実在・開設情報を確認できない",
-  contact_unconfirmed:"公式サイトや連絡先を確認できない",
-  incomplete:"必須情報が不足している",
-  duplicate:"同じクリニック・担当者からの重複申請",
-  already_approved:"すでに登録・承認済み",
-  out_of_scope:"サービスの対象外",
-  withdrawn:"申請者からの取り下げ",
-  other:"その他",
-});
 function rejectionRecord(application) {
-  const record = Object.fromEntries(["uid","email","clinicName","address","postalCode","name","phone","officialUrl","appliedAt","reviewedAt","reviewedBy","reviewedByEmail","rejectionReason","rejectionReasonLabel","rejectionReasonOther"].map(key=>[key, application[key] || ""]));
+  const record = Object.fromEntries(["uid","email","clinicName","address","postalCode","name","phone","officialUrl","appliedAt","reviewedAt","reviewedBy","reviewedByEmail"].map(key=>[key, application[key] || ""]));
   record.id = application.rejectionHistoryId || "rejected-" + createHash("sha256").update(record.uid + "\0" + (record.reviewedAt || record.appliedAt || "legacy")).digest("hex");
   record.rejectedAt = record.reviewedAt;
   return record;
 }
-function createPartnerService(db, {passwordVerifier = passwordState, sendLoginInvitation, sendRejectionNotice} = {}) {
+function createPartnerService(db, {passwordVerifier = passwordState, sendLoginInvitation} = {}) {
   const ref = (collection, key) => db.collection(collection).doc(id(key));
   const memberRef = (uid) => ref("clinicPartnerMembers", uid);
   const clinicRef = (cid) => ref("clinicPartnerClinics", cid);
@@ -215,32 +203,6 @@ function createPartnerService(db, {passwordVerifier = passwordState, sendLoginIn
       if (application?.status === "approved" && application.loginInvitation?.attempt === attempt) tx.update(mr, {loginInvitation});
     });
     return {loginInvitation};
-  }
-  async function sendRejectionMail(admin, rejectionId) {
-    const target=ref("clinicPartnerRejections",rejectionId), attempt=randomUUID();
-    const claimed=await db.runTransaction(async tx=>{
-      const record=(await tx.get(target)).data();
-      if (!record?.emailNotification) fail("この却下履歴には通知メールが作成されていません。",409);
-      const mail=record.emailNotification;
-      if (mail.status === "sent") return {done:true,status:"sent"};
-      if (!sendRejectionNotice) {
-        tx.update(target,{emailNotification:{...mail,status:"not_configured"}});
-        return {done:true,status:"not_configured"};
-      }
-      if (mail.status === "sending" && Date.now()-Date.parse(mail.attemptedAt)<120000) return {done:true,status:"sending"};
-      const next={...mail,status:"sending",attempt,attemptedAt:new Date().toISOString(),actorUid:admin.uid};
-      tx.update(target,{emailNotification:next});
-      return {mail:next};
-    });
-    if (claimed.done) return {status:claimed.status};
-    let sent=false;
-    try { await sendRejectionNotice({to:claimed.mail.to,subject:claimed.mail.subject,text:claimed.mail.text});sent=true; } catch { /* Approval history remains intact; retry uses the frozen notice. */ }
-    const notification={...claimed.mail,status:sent?"sent":"failed",...(sent?{sentAt:new Date().toISOString()}:{})};
-    await db.runTransaction(async tx=>{
-      const record=(await tx.get(target)).data();
-      if (record?.emailNotification?.attempt === attempt) tx.update(target,{emailNotification:notification});
-    });
-    return {status:notification.status};
   }
   async function member(uid) {
     const value = (await memberRef(uid).get()).data();
@@ -379,23 +341,12 @@ function createPartnerService(db, {passwordVerifier = passwordState, sendLoginIn
       return snapshot.docs.map(doc=>doc.data()).filter(application=>application.loginInvitation && application.loginInvitation.status !== "sent");
     },
     sendInvitation,
-    sendRejectionMail,
-    rejectionMailConfigured:Boolean(sendRejectionNotice),
     async review(admin, uid, body) {
       if (
         body.confirmed !== true ||
         !["approved", "rejected", "revoked"].includes(body.status)
       )
         fail("所属・本人確認を行ってから承認してください。");
-      let rejection = {};
-      if (body.status === "rejected") {
-        if (typeof body.rejectionReason !== "string" || !Object.hasOwn(REJECTION_REASONS, body.rejectionReason)) fail("却下理由を選択してください。");
-        rejection = {
-          rejectionReason:body.rejectionReason,
-          rejectionReasonLabel:REJECTION_REASONS[body.rejectionReason],
-          rejectionReasonOther:body.rejectionReason === "other" ? text(body.rejectionReasonOther,1000,"その他の理由") : "",
-        };
-      }
       const createNew = body.status === "approved" && !body.clinicId;
       const cid = body.status === "approved"
         ? createNew ? "partner-" + createHash("sha256").update(id(uid)).digest("hex").slice(0, 32) : id(body.clinicId)
@@ -426,7 +377,7 @@ function createPartnerService(db, {passwordVerifier = passwordState, sendLoginIn
             reviewedBy: admin.uid,
             reviewedByEmail: admin.email || "",
             reviewedAt: at,
-            ...(body.status === "rejected" ? {...rejection,rejectionHistoryRecorded:true,rejectionHistoryId:randomUUID()} : {}),
+            ...(body.status === "rejected" ? {rejectionHistoryRecorded:true,rejectionHistoryId:randomUUID()} : {}),
             ...(body.status === "approved" ? {loginInvitation:{status:"pending"}} : {}),
           };
         if (createNew && !publicClinic) {
@@ -443,7 +394,6 @@ function createPartnerService(db, {passwordVerifier = passwordState, sendLoginIn
         tx.set(mr, next);
         if (body.status === "rejected") {
           const record = rejectionRecord(next);
-          record.emailNotification = { ...require("./clinic-partner-rejection-mail").buildRejectionMail(record), status:sendRejectionNotice ? "pending" : "not_configured", createdAt:at, actorUid:admin.uid };
           tx.set(ref("clinicPartnerRejections", record.id),record);
         }
         if (cid && !existing)
@@ -464,7 +414,6 @@ function createPartnerService(db, {passwordVerifier = passwordState, sendLoginIn
           memberUid: uid,
           clinicId: cid,
           status: body.status,
-          ...rejection,
           at,
         });
         return { application: next };
@@ -473,8 +422,6 @@ function createPartnerService(db, {passwordVerifier = passwordState, sendLoginIn
         const invitation = await sendInvitation(admin, uid);
         result.application.loginInvitation = invitation.loginInvitation;
         Object.assign(result, invitation);
-      } else if (body.status === "rejected") {
-        result.rejectionEmail = await sendRejectionMail(admin,result.application.rejectionHistoryId);
       }
       return result;
     },
@@ -821,7 +768,6 @@ function createPartnerService(db, {passwordVerifier = passwordState, sendLoginIn
   return service;
 }
 module.exports = {
-  REJECTION_REASONS,
   PartnerError,
   createPartnerService,
   normalizeSettings,

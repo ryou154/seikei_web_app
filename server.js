@@ -22,7 +22,7 @@ const partnerLive = process.env.CLINIC_PARTNER_ENABLE_FIRESTORE === "true";
 const partnerSandboxId = process.env.CLINIC_PARTNER_SANDBOX_ID || "";
 const partnerFirestore = partnerSandboxId ? new Firestore({projectId: process.env.FIREBASE_PROJECT_ID || firebaseConfig.projectId, databaseId: "(default)", preferRest: true}) : firestore;
 const partnerDb = require("./clinic-partner-sandbox").partnerDatabase(partnerFirestore, partnerSandboxId);
-const handlePartner = partnerLive ? createPartnerHandler({service:createPartnerService(partnerDb, {sendLoginInvitation:require("./clinic-partner-invitation").createClinicInvitationSender(),sendRejectionNotice:require("./clinic-partner-rejection-mail").createRejectionMailSender()})}) : null;
+const handlePartner = partnerLive ? createPartnerHandler({service:createPartnerService(partnerDb, {sendLoginInvitation:require("./clinic-partner-invitation").createClinicInvitationSender()})}) : null;
 const accountDatabase = createStore(firestore);
 const clinicDatabase = createClinicStore(firestore);
 const clinicAdminDatabase = createClinicAdminStore(firestore);

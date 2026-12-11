@@ -16,7 +16,7 @@ test('application sends no invitation; only committed approval sends to stored a
  const f=await fixture();assert.equal(f.calls.length,0);const result=await f.approve();assert.deepEqual(f.calls,[staff.email]);assert.equal(result.application.status,'approved');assert.equal(result.loginInvitation.status,'sent');assert.equal(f.db.values.get('clinicPartnerMembers/'+staff.uid).loginInvitation.status,'sent');assert.equal((await f.service.invitationApplications()).length,0);
 });
 test('rejection and unconfirmed approval never send an invitation',async()=>{
- const f=await fixture();await assert.rejects(f.service.review(admin,staff.uid,{status:'approved',clinicId:'clinic-a',confirmed:false}),{status:400});await f.service.review(admin,staff.uid,{status:'rejected',confirmed:true,rejectionReason:'content_mismatch'});assert.equal(f.calls.length,0);await assert.rejects(f.service.sendInvitation(admin,staff.uid),{status:409});
+ const f=await fixture();await assert.rejects(f.service.review(admin,staff.uid,{status:'approved',clinicId:'clinic-a',confirmed:false}),{status:400});await f.service.review(admin,staff.uid,{status:'rejected',confirmed:true});assert.equal(f.calls.length,0);await assert.rejects(f.service.sendInvitation(admin,staff.uid),{status:409});
 });
 test('email failure preserves approval and can be retried after reloading service',async()=>{
  const f=await fixture(async()=>{throw Error('provider-secret');});const result=await f.approve();assert.equal(result.application.status,'approved');assert.equal(result.loginInvitation.status,'failed');assert.equal((await f.service.invitationApplications())[0].uid,staff.uid);assert.ok(!JSON.stringify(result).includes('provider-secret'));

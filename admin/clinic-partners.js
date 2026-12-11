@@ -1,7 +1,6 @@
 import "../auth-core.js";
 import { $, el, button, api } from "../clinic-partner-shared.js";
 let version = 0;
-let rejectionMailConfigured = false;
 const message = (t) => ($("approval-status").textContent = t);
 function closeRejectionDetails() {
   const dialog = $("rejection-detail-dialog");
@@ -14,72 +13,25 @@ function openRejectionDetails(application) {
   const dateLabel=value=>{const date=new Date(value);return Number.isFinite(date.getTime()) ? date.toLocaleString("ja-JP",{timeZone:"Asia/Tokyo"}) : "記録なし";};
   const details=el("dl",null,"rejection-detail-fields");
   for (const [label,value] of [
-    ["状態","却下済み"], ["通知メール",rejectionMailStatus(application.emailNotification?.status)], ["送信元",application.emailNotification?.from], ["却下理由",application.rejectionReasonLabel], ...(application.rejectionReasonOther ? [["その他の理由",application.rejectionReasonOther]] : []), ["担当者",application.name], ["メールアドレス",application.email],
+    ["状態","却下済み"], ["担当者",application.name], ["メールアドレス",application.email],
     ["電話番号",application.phone], ["郵便番号",application.postalCode], ["住所",application.address],
     ["公式サイト",application.officialUrl], ["申請日時",dateLabel(application.appliedAt)],
     ["却下日時",dateLabel(application.rejectedAt)], ["却下した管理者",application.reviewedByEmail || application.reviewedBy],
   ]) details.append(el("dt",label),el("dd",value || "記録なし"));
   $("rejection-detail-title").textContent=application.clinicName;
   $("rejection-detail-body").replaceChildren(details);
-  if(application.emailNotification?.text){
-    const preview=el("details");preview.append(el("summary","通知メールの本文を確認"),el("pre",application.emailNotification.text,"rejection-mail-preview"));
-    $("rejection-detail-body").append(preview);
-  }
-  if(rejectionMailConfigured && application.emailNotification && application.emailNotification.status !== "sent"){
-    const send=button("却下理由のメールを送信・再送",async()=>{
-      const token=version;send.disabled=true;
-      try{
-        const result=await api("/api/admin/clinic-partners/rejections/"+encodeURIComponent(application.id)+"/email",{method:"POST"});
-        if(token!==version)return;
-        await load();message("却下理由の通知メール："+rejectionMailStatus(result.status));
-      }catch(e){message(e.message);}finally{send.disabled=false;}
-    });
-    $("rejection-detail-body").append(send);
-  }
   $("rejection-detail-dialog").showModal();
 }
 $("rejection-detail-dialog").addEventListener("close",()=>{
   $("rejection-detail-body").replaceChildren();
   $("rejection-detail-title").textContent="";
 });
-function rejectionMailStatus(status){
-  return ({sent:"送信済み",failed:"送信失敗",sending:"送信処理中",pending:"送信待ち",not_configured:"未送信（送信設定待ち）"})[status] || "未送信";
-}
-function rejectionForm(application,reasons) {
-  const form=el("form",null,"rejection-review-form"), label=el("label","却下理由"), reason=el("select");
-  reason.name="rejectionReason";reason.required=true;
-  const placeholder=el("option","却下理由を選択してください");placeholder.value="";reason.append(placeholder);
-  for(const [code,text] of Object.entries(reasons)){const option=el("option",text);option.value=code;reason.append(option);}
-  label.append(reason);
-  const otherLabel=el("label","その他の理由"), other=el("textarea");
-  other.name="rejectionReasonOther";other.maxLength=1000;other.rows=4;other.placeholder="却下した理由を具体的に入力してください（1000文字以内）";
-  otherLabel.hidden=true;other.disabled=true;otherLabel.append(other);
-  reason.addEventListener("change",()=>{
-    const selected=reason.value === "other";
-    otherLabel.hidden=!selected;other.disabled=!selected;other.required=selected;
-    if(!selected)other.value="";
-  });
-  const submit=el("button","理由を選択して却下","button secondary");submit.type="submit";
-  form.append(label,otherLabel,submit);
-  form.addEventListener("submit",async event=>{
-    event.preventDefault();
-    if(!form.reportValidity() || submit.disabled)return;
-    if(!confirm(application.clinicName+"の利用申請を却下しますか？"))return;
-    submit.disabled=true;
-    try {
-      const result=await api("/api/admin/clinic-partners/"+encodeURIComponent(application.uid),{method:"PATCH",body:{status:"rejected",confirmed:true,rejectionReason:reason.value,rejectionReasonOther:reason.value === "other" ? other.value.trim() : ""}});
-      await load();message("申請を却下し、理由を履歴に保存しました。通知メール："+rejectionMailStatus(result.rejectionEmail?.status));
-    } catch(e){message(e.message);}finally{submit.disabled=false;}
-  });
-  return form;
-}
 async function load() {
   closeRejectionDetails();
   const token = ++version;
   try {
     const result = await api("/api/admin/clinic-partners");
     if (token !== version) return;
-    rejectionMailConfigured=result.rejectionMailConfigured === true;
     $("auth-status").textContent = "管理者としてログインしています。";
     $("approval-count").textContent = "承認待ち：" + result.applications.length + "件";
     $("approval-list").replaceChildren(
@@ -133,7 +85,21 @@ async function load() {
                 approve.disabled = false;
               }
             });
-            card.append(form, rejectionForm(application,result.rejectionReasons || {}));
+            card.append(
+              form,
+              button("申請を却下", async () => {
+                if (!confirm("この利用申請を却下しますか？")) return;
+                try {
+                  await api("/api/admin/clinic-partners/" + application.uid, {
+                    method: "PATCH",
+                    body: { status: "rejected", confirmed: true },
+                  });
+                  await load();
+                } catch (e) {
+                  message(e.message);
+                }
+              }),
+            );
             return card;
           })
         : [el("p", "承認待ちの申請はありません。", "empty")]),
@@ -181,7 +147,6 @@ $("revoke-partner-form").addEventListener("submit", async (event) => {
 window.addEventListener("app-authorized", () => void load());
 window.addEventListener("app-locked", () => {
   version++;
-  rejectionMailConfigured=false;
   closeRejectionDetails();
   $("approval-list").replaceChildren();
   $("invitation-list").replaceChildren();
