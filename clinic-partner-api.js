@@ -54,7 +54,7 @@ function createPartnerHandler({
         )
           return {
             status: 200,
-            data: { applications: await service.applications(), invitationApplications: await service.invitationApplications() },
+            data: { applications: await service.applications(), invitationApplications: await service.invitationApplications(), rejections: await service.rejectedApplications() },
           };
         const invitationMatch = /^\/api\/admin\/clinic-partners\/([a-zA-Z0-9_-]{1,128})\/login-invitation$/.exec(p);
         if (invitationMatch && request.method === "POST" && !url.search) return {status:200,data:await service.sendInvitation(admin, invitationMatch[1])};

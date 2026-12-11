@@ -93,11 +93,18 @@ async function load() {
       });
       card.append(retry);return card;
     }));
+    $("rejection-list").replaceChildren(...(result.rejections?.length ? result.rejections.map(application=>{
+      const card=el("section",null,"card user-history-card");
+      const dateLabel=value=>{const date=new Date(value);return Number.isFinite(date.getTime()) ? date.toLocaleString("ja-JP",{timeZone:"Asia/Tokyo"}) : "記録なし";};
+      card.append(el("h2",application.clinicName),el("p","却下済み","booking-status"),el("p",application.name+" ／ "+application.email),el("p",application.address || "住所：未登録"),el("p",application.officialUrl),el("p","申請日時："+dateLabel(application.appliedAt),"muted"),el("p","却下日時："+dateLabel(application.rejectedAt),"muted"),el("p","却下した管理者："+(application.reviewedByEmail || application.reviewedBy || "記録なし"),"muted"));
+      return card;
+    }) : [el("p","却下した申請はありません。","empty")]));
   } catch (e) {
     message(e.message);
     $("approval-count").textContent = "";
     $("approval-list").replaceChildren();
     $("invitation-list").replaceChildren();
+    $("rejection-list").replaceChildren();
   }
 }
 $("reload-applications").addEventListener("click", () => void load());
@@ -120,6 +127,7 @@ window.addEventListener("app-locked", () => {
   version++;
   $("approval-list").replaceChildren();
   $("invitation-list").replaceChildren();
+  $("rejection-list").replaceChildren();
   $("approval-count").textContent = "";
 });
 if (window.AppAuth?.uid) void load();

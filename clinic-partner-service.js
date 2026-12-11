@@ -164,6 +164,12 @@ const defaultSettings = () => ({
   closedDates: [],
   services: [],
 });
+function rejectionRecord(application) {
+  const record = Object.fromEntries(["uid","email","clinicName","address","postalCode","name","phone","officialUrl","appliedAt","reviewedAt","reviewedBy","reviewedByEmail"].map(key=>[key, application[key] || ""]));
+  record.id = application.rejectionHistoryId || "rejected-" + createHash("sha256").update(record.uid + "\0" + (record.reviewedAt || record.appliedAt || "legacy")).digest("hex");
+  record.rejectedAt = record.reviewedAt;
+  return record;
+}
 function createPartnerService(db, {passwordVerifier = passwordState, sendLoginInvitation} = {}) {
   const ref = (collection, key) => db.collection(collection).doc(id(key));
   const memberRef = (uid) => ref("clinicPartnerMembers", uid);
@@ -275,6 +281,10 @@ function createPartnerService(db, {passwordVerifier = passwordState, sendLoginIn
         const r = memberRef(identity.uid),
           old = (await tx.get(r)).data();
         if (old?.status === "approved") fail("すでに承認されています。", 409);
+        if (old?.status === "rejected" && !old.rejectionHistoryRecorded) {
+          const record = rejectionRecord(old);
+          tx.set(ref("clinicPartnerRejections", record.id), record);
+        }
         application.passwordChangeRequired = old ? old.passwordChangeRequired === true : true;
         application.passwordChangeRequiredAt = old?.passwordChangeRequiredAt || application.appliedAt;
         if (old?.passwordChangedAt) application.passwordChangedAt = old.passwordChangedAt;
@@ -312,6 +322,19 @@ function createPartnerService(db, {passwordVerifier = passwordState, sendLoginIn
         .limit(100)
         .get();
       return s.docs.map((d) => d.data());
+    },
+    async rejectedApplications() {
+      const archived = await db.collection("clinicPartnerRejections").orderBy("rejectedAt", "desc").limit(100).get();
+      const previous = await db.collection("clinicPartnerMembers").where("status", "==", "rejected").get();
+      const records = new Map(archived.docs.map(doc=>[doc.id,{...doc.data(),id:doc.id}]));
+      for (const doc of previous.docs) {
+        const application = doc.data();
+        if (!application.rejectionHistoryRecorded) {
+          const record = rejectionRecord(application);
+          if (!records.has(record.id)) records.set(record.id,record);
+        }
+      }
+      return [...records.values()].sort((a,b)=>b.rejectedAt.localeCompare(a.rejectedAt)||a.id.localeCompare(b.id)).slice(0,100);
     },
     async invitationApplications() {
       const snapshot = await db.collection("clinicPartnerMembers").where("status", "==", "approved").limit(100).get();
@@ -352,7 +375,9 @@ function createPartnerService(db, {passwordVerifier = passwordState, sendLoginIn
             status: body.status,
             clinicId: body.status === "revoked" ? m.clinicId : cid,
             reviewedBy: admin.uid,
+            reviewedByEmail: admin.email || "",
             reviewedAt: at,
+            ...(body.status === "rejected" ? {rejectionHistoryRecorded:true,rejectionHistoryId:randomUUID()} : {}),
             ...(body.status === "approved" ? {loginInvitation:{status:"pending"}} : {}),
           };
         if (createNew && !publicClinic) {
@@ -367,6 +392,10 @@ function createPartnerService(db, {passwordVerifier = passwordState, sendLoginIn
           tx.set(ref("clinics", cid), publicClinic);
         }
         tx.set(mr, next);
+        if (body.status === "rejected") {
+          const record = rejectionRecord(next);
+          tx.set(ref("clinicPartnerRejections", record.id),record);
+        }
         if (cid && !existing)
           tx.set(clinicRef(cid), {
             id: cid,
