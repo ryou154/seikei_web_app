@@ -1,11 +1,11 @@
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
 function setup(entries){
- const nodes=new Map(),events={};
- const element=(tag='div',text='',className='')=>({tag,textContent:text||'',className,children:[],listeners:{},open:false,append(...children){this.children.push(...children);},replaceChildren(...children){this.children=children;},addEventListener(type,fn){this.listeners[type]=fn;},showModal(){this.open=true;},close(){this.open=false;this.listeners.close?.();},set innerHTML(_){throw Error('unsafe HTML');}});
+ const nodes=new Map(),events={},calls=[];
+ const element=(tag='div',text='',className='')=>({tag,textContent:text||'',className,children:[],listeners:{},open:false,value:'',reportValidity:()=>true,append(...children){this.children.push(...children);},replaceChildren(...children){this.children=children;},addEventListener(type,fn){this.listeners[type]=fn;},showModal(){this.open=true;},close(){this.open=false;this.listeners.close?.();},set innerHTML(_){throw Error('unsafe HTML');}});
  const get=id=>{if(!nodes.has(id))nodes.set(id,element());return nodes.get(id);};
- const context={$:get,el:element,button:(text,fn,cls)=>{const node=element('button',text,cls);node.type='button';node.listeners.click=fn;return node;},api:async()=>({applications:[],invitationApplications:[],rejections:entries}),window:{AppAuth:{uid:'admin'},addEventListener:(event,fn)=>events[event]=fn}};
+ const context={$:get,el:element,button:(text,fn,cls)=>{const node=element('button',text,cls);node.type='button';node.listeners.click=fn;return node;},confirm:()=>true,api:async(path,options)=>{calls.push({path,options});return {applications:[],invitationApplications:[],rejections:entries};},window:{AppAuth:{uid:'admin'},addEventListener:(event,fn)=>events[event]=fn}};
  const source=fs.readFileSync(require.resolve('../admin/clinic-partners.js'),'utf8').replace(/^import .*;\r?\n/gm,'').replace('if (window.AppAuth?.uid) void load();','');vm.createContext(context);vm.runInContext(source,context);
- return {get,events,context,load:()=>vm.runInContext('load()',context)};
+ return {get,events,context,calls,load:()=>vm.runInContext('load()',context)};
 }
 const flat=node=>[node.textContent,...node.children.map(flat)].join(' ');
 const record={clinicName:'Clinic Name',name:'Applicant',email:'staff@example.invalid',phone:'000-0000',address:'Test Address',postalCode:'0000000',officialUrl:'https://clinic.example.invalid',appliedAt:'2026-01-01T00:00:00Z',rejectedAt:'2026-01-02T00:00:00Z',reviewedByEmail:'admin@example.invalid'};
@@ -22,3 +22,12 @@ test('clinic text remains text, and the native dialog has a labelled close contr
  const html=fs.readFileSync(require.resolve('../admin/clinic-partners.html'),'utf8');assert.match(html,/<dialog[^>]+id="rejection-detail-dialog"[^>]+aria-labelledby="rejection-detail-title"/);assert.match(html,/<form method="dialog"><button[^>]+aria-label="閉じる"/);
 });
 
+
+
+test('Other text is shown only for Other and is required when selected',()=>{
+ const s=setup([]);const form=vm.runInContext('rejectionForm({uid:"staff",clinicName:"Clinic"},{incomplete:"必須情報が不足している",other:"その他"})',s.context);
+ const reason=form.children[0].children[0],otherLabel=form.children[1],other=otherLabel.children[0];assert.equal(reason.required,true);assert.equal(otherLabel.hidden,true);assert.equal(other.disabled,true);reason.value='other';reason.listeners.change();assert.equal(otherLabel.hidden,false);assert.equal(other.required,true);assert.equal(other.disabled,false);other.value='unused';reason.value='incomplete';reason.listeners.change();assert.equal(otherLabel.hidden,true);assert.equal(other.value,'');assert.equal(other.required,false);
+});
+test('rejection submit sends the selected reason and Other text to the administrator API',async()=>{
+ const s=setup([]);const form=vm.runInContext('rejectionForm({uid:"staff",clinicName:"Clinic"},{other:"その他"})',s.context);const reason=form.children[0].children[0],other=form.children[1].children[0];reason.value='other';reason.listeners.change();other.value=' 理由の詳細 ';await form.listeners.submit({preventDefault(){}});const request=s.calls.find(call=>call.options?.method==='PATCH');assert.equal(request.options.body.rejectionReason,'other');assert.equal(request.options.body.rejectionReasonOther,'理由の詳細');
+});
