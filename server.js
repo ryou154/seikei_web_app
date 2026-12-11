@@ -4,6 +4,8 @@ const path = require("node:path");
 const { Firestore } = require("@google-cloud/firestore");
 const { BigQuery } = require("@google-cloud/bigquery");
 const { authorize } = require("./auth-server");
+const { createPartnerService } = require("./clinic-partner-service");
+const { createPartnerHandler } = require("./clinic-partner-api");
 const { createStore, createAccountHandler } = require("./account-store");
 const { createImageService } = require("./image-store");
 const { createAccountDeleteHandler } = require("./account-delete");
@@ -16,6 +18,12 @@ const { getPlanPolicy, canUseChat } = require("./plan-policy");
 const { createPlanAdminHandler } = require("./admin-plan-store");
 const firebaseConfig = require("./firebase-config");
 const firestore = new Firestore({ projectId: process.env.FIREBASE_PROJECT_ID || firebaseConfig.projectId, databaseId: "(default)" });
+const partnerLive = process.env.CLINIC_PARTNER_ENABLE_FIRESTORE === "true";
+const partnerSandboxId = process.env.CLINIC_PARTNER_SANDBOX_ID || "";
+const partnerDb = require("./clinic-partner-sandbox").partnerDatabase(firestore, partnerSandboxId);
+const handlePartner = partnerLive
+  ? createPartnerHandler({ service: createPartnerService(partnerDb) })
+  : null;
 const accountDatabase = createStore(firestore);
 const clinicDatabase = createClinicStore(firestore);
 const clinicAdminDatabase = createClinicAdminStore(firestore);
@@ -49,6 +57,20 @@ const mimeTypes = {
 
 const server = http.createServer(async (request, response) => {
   try {
+    if (/^\/api\/(?:partner|reservations)(?:\/|\?|$)/.test(request.url) || /^\/api\/admin\/clinic-partners(?:\/|\?|$)/.test(request.url)) {
+      if (!handlePartner) {
+        sendJson(response, 503, { error: "確認用モードのため、予約・所属情報はサーバーへ保存しません。" });
+        return;
+      }
+      const result = await handlePartner(request);
+      sendJson(response, result.status, partnerSandboxId ? { ...result.data, sandbox: true } : result.data);
+      return;
+    }
+    if (request.method === "GET" && request.url === "/clinic-portal-demo.html") {
+      response.writeHead(302, { Location: "/clinic-partner.html" });
+      response.end();
+      return;
+    }
     if (imageService.matches(request.url)) {
       sendResult(response, await imageService.handle(request));
       return;
@@ -642,7 +664,7 @@ function serveStatic(request, response) {
   const publicFiles = new Set([
     "/", "/index.html", "/login.html", "/home.html", "/home.js", "/home.css", "/app.html", "/mypage.html", "/mypage.js", "/mypage-model.js", "/mypage.css", "/style.css", "/script.js", "/auth-client.js", "/auth-core.js", "/login-page.js",
     "/clinics.html", "/clinic-search.js", "/clinic-search.css", "/account-data.js", "/face-analysis.js", "/input-guard.js", "/simulation-adjustments.js", "/history.html", "/history-page.js", "/history-page.css", "/register.html", "/reset-password.html", "/help.html", "/help.js", "/help.css", "/admin-clinics.html", "/admin-clinics.js", "/admin-clinics.css", "/data/clinics.js", "/data/clinic-details.js", "/chat.css",
-    "/navigation.js", "/navigation.css", "/profile-edit.html", "/profile-edit.js", "/chat.html", "/chat.js", "/plans.html", "/plans.js", "/plan-policy.js", "/assets/scan-audio/start.mp3", "/assets/scan-audio/front.mp3", "/assets/scan-audio/left (2).mp3", "/assets/scan-audio/right (2).mp3", "/assets/scan-audio/up (2).mp3", "/assets/scan-audio/down.mp3", "/assets/scan-audio/retry.mp3", "/assets/scan-audio/move-closer.mp3", "/assets/scan-audio/move-away.mp3", "/assets/scan-audio/adjust-left.mp3", "/assets/scan-audio/adjust-right.mp3", "/assets/scan-audio/adjust-up.mp3", "/assets/scan-audio/adjust-down.mp3", "/admin/", "/admin/index.html", "/admin/plans.html", "/admin/plans.js", "/admin/sales.html", "/admin/sales.js", "/admin/clinics.html", "/admin/users.html", "/admin/users.js", "/admin/api-usage.html", "/admin/api-usage.js", "/admin/inquiries.html", "/admin/inquiries.js", "/admin/admin.js", "/admin/admin.css", "/admin/sidebar.js", logoFile, latestLogoFile
+    "/navigation.js", "/navigation.css", "/profile-edit.html", "/profile-edit.js", "/chat.html", "/chat.js", "/plans.html", "/plans.js", "/plan-policy.js", "/clinic-partner.html", "/clinic-partner-login.html", "/clinic-partner-register.html", "/clinic-reservation.html", "/clinic-partner.js", "/clinic-partner-auth.js", "/clinic-partner-password.html", "/clinic-partner-password.js", "/clinic-partner-password-policy.js", "/clinic-partner-password-state.js", "/clinic-partner-email-link.js", "/clinic-partner-shared.js", "/clinic-partner-profile.js", "/clinic-partner-profile-schema.js", "/clinic-partner-layout.css", "/clinic-partner-auth-demo.css", "/clinic-portal-demo.css", "/clinic-booking-demo.css", "/clinic-reservation.js", "/admin/clinic-partners.html", "/admin/clinic-partners.js", "/assets/scan-audio/start.mp3", "/assets/scan-audio/front.mp3", "/assets/scan-audio/left (2).mp3", "/assets/scan-audio/right (2).mp3", "/assets/scan-audio/up (2).mp3", "/assets/scan-audio/down.mp3", "/assets/scan-audio/retry.mp3", "/assets/scan-audio/move-closer.mp3", "/assets/scan-audio/move-away.mp3", "/assets/scan-audio/adjust-left.mp3", "/assets/scan-audio/adjust-right.mp3", "/assets/scan-audio/adjust-up.mp3", "/assets/scan-audio/adjust-down.mp3", "/admin/", "/admin/index.html", "/admin/plans.html", "/admin/plans.js", "/admin/sales.html", "/admin/sales.js", "/admin/clinics.html", "/admin/users.html", "/admin/users.js", "/admin/api-usage.html", "/admin/api-usage.js", "/admin/inquiries.html", "/admin/inquiries.js", "/admin/admin.js", "/admin/admin.css", "/admin/sidebar.js", logoFile, latestLogoFile
   ]);
   if (!publicFiles.has(urlPath)) {
     response.writeHead(404);

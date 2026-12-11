@@ -349,6 +349,32 @@ test("HTTP API uses token identity, rejects anonymous/admin impersonation, and n
   );
 });
 
+test("partner bookings endpoint returns only the approved clinic's monthly bookings", async () => {
+  const { service } = await fixture();
+  await service.book(identity, booking(), "request-key-000001");
+  const handler = createPartnerHandler({
+    service,
+    authenticate: async () => staff,
+  });
+  const result = await handler(
+    request("GET", `/api/partner/bookings?month=${date().slice(0, 7)}`),
+  );
+  assert.equal(result.status, 200);
+  assert.equal(result.data.bookings.length, 1);
+  assert.equal(result.data.bookings[0].clinicId, "clinic-a");
+
+  const denied = createPartnerHandler({
+    service,
+    authenticate: async () => {
+      throw Object.assign(Error("ログインしてください"), { status: 401 });
+    },
+  });
+  assert.equal(
+    (await denied(request("GET", `/api/partner/bookings?month=${date().slice(0, 7)}`))).status,
+    401,
+  );
+});
+
 test("a user can hold at most three upcoming reservations per clinic and cancellation frees the allowance", async () => {
   const { service } = await fixture();
   const ids = [];

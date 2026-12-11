@@ -85,6 +85,12 @@ function createPartnerHandler({
         data = await service.settings(identity.uid, await readBody(request));
       else if (method === "GET" && p === "/api/partner/schedule")
         data = await service.month(identity.uid, url.searchParams.get("month"));
+      else if (method === "GET" && p === "/api/partner/bookings")
+        data = {
+          bookings: (
+            await service.month(identity.uid, url.searchParams.get("month"))
+          ).bookings,
+        };
       else if (method === "PUT" && p === "/api/partner/slots")
         data = await service.close(identity.uid, await readBody(request));
       else if (
