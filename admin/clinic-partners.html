@@ -48,7 +48,7 @@
         <section class="admin-applications-panel" aria-labelledby="rejections-heading">
           <p class="eyebrow">REJECTED APPLICATIONS</p>
           <h2 id="rejections-heading">却下履歴（最新100件）</h2>
-          <p>却下した時点の申請内容を残します。再申請後も履歴から確認できます。</p>
+          <p>クリニック名をクリックすると、却下時の申請内容を確認できます。再申請後も履歴は残ります。</p>
           <div id="rejection-list"></div>
         </section>
         <section class="admin-applications-panel">
@@ -63,5 +63,10 @@
         </section>
       </div>
     </main>
+    <dialog id="rejection-detail-dialog" class="sales-dialog rejection-detail-dialog" aria-labelledby="rejection-detail-title">
+      <form method="dialog"><button type="submit" class="dialog-close" aria-label="閉じる" autofocus>×</button></form>
+      <h2 id="rejection-detail-title"></h2>
+      <div id="rejection-detail-body"></div>
+    </dialog>
   </body>
 </html>

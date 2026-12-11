@@ -2,7 +2,32 @@ import "../auth-core.js";
 import { $, el, button, api } from "../clinic-partner-shared.js";
 let version = 0;
 const message = (t) => ($("approval-status").textContent = t);
+function closeRejectionDetails() {
+  const dialog = $("rejection-detail-dialog");
+  if (dialog?.open) dialog.close();
+  $("rejection-detail-body").replaceChildren();
+  $("rejection-detail-title").textContent = "";
+}
+function openRejectionDetails(application) {
+  if (!window.AppAuth?.uid) return;
+  const dateLabel=value=>{const date=new Date(value);return Number.isFinite(date.getTime()) ? date.toLocaleString("ja-JP",{timeZone:"Asia/Tokyo"}) : "記録なし";};
+  const details=el("dl",null,"rejection-detail-fields");
+  for (const [label,value] of [
+    ["状態","却下済み"], ["担当者",application.name], ["メールアドレス",application.email],
+    ["電話番号",application.phone], ["郵便番号",application.postalCode], ["住所",application.address],
+    ["公式サイト",application.officialUrl], ["申請日時",dateLabel(application.appliedAt)],
+    ["却下日時",dateLabel(application.rejectedAt)], ["却下した管理者",application.reviewedByEmail || application.reviewedBy],
+  ]) details.append(el("dt",label),el("dd",value || "記録なし"));
+  $("rejection-detail-title").textContent=application.clinicName;
+  $("rejection-detail-body").replaceChildren(details);
+  $("rejection-detail-dialog").showModal();
+}
+$("rejection-detail-dialog").addEventListener("close",()=>{
+  $("rejection-detail-body").replaceChildren();
+  $("rejection-detail-title").textContent="";
+});
 async function load() {
+  closeRejectionDetails();
   const token = ++version;
   try {
     const result = await api("/api/admin/clinic-partners");
@@ -93,12 +118,9 @@ async function load() {
       });
       card.append(retry);return card;
     }));
-    $("rejection-list").replaceChildren(...(result.rejections?.length ? result.rejections.map(application=>{
-      const card=el("section",null,"card user-history-card");
-      const dateLabel=value=>{const date=new Date(value);return Number.isFinite(date.getTime()) ? date.toLocaleString("ja-JP",{timeZone:"Asia/Tokyo"}) : "記録なし";};
-      card.append(el("h2",application.clinicName),el("p","却下済み","booking-status"),el("p",application.name+" ／ "+application.email),el("p",application.address || "住所：未登録"),el("p",application.officialUrl),el("p","申請日時："+dateLabel(application.appliedAt),"muted"),el("p","却下日時："+dateLabel(application.rejectedAt),"muted"),el("p","却下した管理者："+(application.reviewedByEmail || application.reviewedBy || "記録なし"),"muted"));
-      return card;
-    }) : [el("p","却下した申請はありません。","empty")]));
+    $("rejection-list").replaceChildren(...(result.rejections?.length
+      ? result.rejections.map(application=>button(application.clinicName,()=>openRejectionDetails(application),"rejection-name-button"))
+      : [el("p","却下した申請はありません。","empty")]));
   } catch (e) {
     message(e.message);
     $("approval-count").textContent = "";
@@ -125,6 +147,7 @@ $("revoke-partner-form").addEventListener("submit", async (event) => {
 window.addEventListener("app-authorized", () => void load());
 window.addEventListener("app-locked", () => {
   version++;
+  closeRejectionDetails();
   $("approval-list").replaceChildren();
   $("invitation-list").replaceChildren();
   $("rejection-list").replaceChildren();

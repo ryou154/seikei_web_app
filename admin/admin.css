@@ -164,3 +164,32 @@ body.sidebar-open .admin-sidebar-overlay { display: block; position: fixed; z-in
   .plan-editor-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .combined-chart-grid, .clinic-revenue-summary { grid-template-columns: 1fr; }
 }
+
+.rejection-name-button {
+  display: block;
+  width: 100%;
+  min-height: 48px;
+  margin: 0 0 12px;
+  padding: 16px 20px;
+  border: 1px solid #cfe3ea;
+  border-radius: 12px;
+  background: #fff;
+  color: #173c4e;
+  text-align: left;
+  font: inherit;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+  box-shadow: none;
+}
+.rejection-name-button:hover { background: #edf7fa; }
+.rejection-name-button:focus-visible { outline: 3px solid #4e9bb5; outline-offset: 2px; }
+.rejection-detail-dialog { box-sizing: border-box; max-height: calc(100dvh - 32px); overflow-y: auto; }
+.rejection-detail-dialog h2 { padding-right: 40px; overflow-wrap: anywhere; }
+.rejection-detail-fields { display: grid; grid-template-columns: minmax(7em, auto) minmax(0, 1fr); gap: 12px 20px; margin-top: 24px; }
+.rejection-detail-fields dt { font-weight: 700; }
+.rejection-detail-fields dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (max-width: 520px) {
+  .rejection-detail-fields { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+  .rejection-detail-fields dd { margin-bottom: 12px; }
+}
