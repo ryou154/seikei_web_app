@@ -261,3 +261,10 @@ test("clinic login keeps its ordinary persisted Firebase session", async () => {
   assert.equal(app.state.persistence, undefined);
   assert.equal(app.api.currentUser, existing);
 });
+
+test('private clinic pages redirect anonymous visitors to clinic login and keep content locked',async()=>{
+ for(const page of ['/clinic-partner.html','/clinic-partner-password.html']){const app=await setup(page);await app.signedOut();assert.deepEqual(app.state.redirects,['/clinic-partner-login.html']);assert.equal(app.node('app-content').hidden,true);assert.equal(app.api.uid,null);await assert.rejects(app.api.fetch('/api/partner/session'),/ログイン/);}
+});
+test('clinic registration and login remain public for anonymous visitors',async()=>{
+ for(const page of ['/clinic-partner-register.html','/clinic-partner-login.html']){const app=await setup(page);await app.signedOut();assert.deepEqual(app.state.redirects,[]);assert.equal(app.api.uid,null);}
+});

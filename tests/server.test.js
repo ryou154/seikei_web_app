@@ -171,3 +171,23 @@ test('clinic partner production pages expose only public assets and require auth
  const old=await fetch(base+'/clinic-portal-demo.html',{redirect:'manual'});assert.equal(old.status,302);assert.equal(old.headers.get('location'),'/clinic-partner.html');
  const login=await (await fetch(base+'/clinic-partner-login.html')).text();assert.ok(login.includes('clinic-partner-auth.js'));assert.ok(!login.includes('demo@clinic.example.com'));assert.ok(!login.includes('demo-clinic-2026'));
 });
+
+test('all clinic partner pages and their local JavaScript/CSS dependencies return 200',async()=>{
+ const pages=['/clinic-partner.html','/clinic-partner-login.html','/clinic-partner-register.html','/clinic-partner-password.html','/clinic-reservation.html'];
+ const pending=[...pages],seen=new Set();
+ while(pending.length){const file=pending.shift();if(seen.has(file))continue;seen.add(file);const response=await fetch(base+file);assert.equal(response.status,200,file);const source=await response.text();
+ if(file.endsWith('.css'))assert.match(response.headers.get('content-type'),/text\/css/);
+ if(file.endsWith('.js'))assert.match(response.headers.get('content-type'),/javascript/);
+ for(const match of source.matchAll(/(?:\b(?:src|href)\s*=\s*|\bfrom\s+|\bimport\s*(?:\(\s*)?)["']([^"']+)["']/g)){const asset=new URL(match[1],base+file);if(asset.origin===base&&/\.(js|css)$/.test(asset.pathname))pending.push(asset.pathname);}
+ }
+ for(const required of ['/clinic-postal-code.js','/clinic-partner-password.js','/clinic-partner-password-policy.js','/clinic-partner-email-link.js','/clinic-partner-profile.js','/clinic-partner-layout.css'])assert.ok(seen.has(required),required);
+});
+test('partner server modules remain inaccessible, including encoded traversal attempts',async()=>{
+ for(const file of ['/clinic-partner-service.js','/clinic-partner-api.js','/clinic-partner-profile-schema.js','/clinic-partner-password-state.js','/clinic-partner-invitation.js','/clinic-partner-rejection-mail.js','/scripts/verify-clinic-rejection-mail.js','/clinic-partner-service.js?download=1','/%63linic-partner-api.js','/..%2fclinic-partner-service.js','/admin/%2e%2e%5cclinic-partner-api.js','/clinic-partner.html%00'])assert.equal((await fetch(base+file)).status,404,file);
+ assert.equal((await fetch(base+'/%E0%A4%A')).status,400);
+ assert.equal((await fetch(base+'/clinic-partner-register.html')).status,200);
+});
+test('anonymous visitors cannot load partner or administrator data and private shells start hidden',async()=>{
+ for(const file of ['/clinic-partner.html','/clinic-partner-password.html','/clinic-reservation.html','/admin/clinic-partners.html']){const html=await(await fetch(base+file)).text();assert.match(html,/id="app-content"[^>]*\bhidden\b/,file);}
+ for(const [method,route] of [['GET','/api/admin/session'],['GET','/api/admin/clinic-partners'],['GET','/api/partner/session'],['GET','/api/partner/profile'],['GET','/api/partner/schedule?month=2026-11'],['POST','/api/partner/password/complete'],['POST','/api/reservations'],['POST','/api/admin/clinic-partners/rejections/test/email']]){const response=await fetch(base+route,{method});assert.equal(response.status,401,method+' '+route);assert.equal(typeof(await response.json()).error,'string');}
+});

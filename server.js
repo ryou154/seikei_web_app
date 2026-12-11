@@ -41,6 +41,28 @@ const handlePlanAdmin = createPlanAdminHandler({ firestore, authenticate: (reque
 const port = Number(process.env.PORT || 3000);
 const apiKey = process.env.GEMINI_API_KEY;
 const root = __dirname;
+// Explicit public UI assets only. Server-side partner modules must never be added.
+const CLINIC_PARTNER_PUBLIC_FILES = Object.freeze([
+  "/clinic-partner.html",
+  "/clinic-partner.js",
+  "/clinic-partner-profile.js",
+  "/clinic-partner-layout.css",
+  "/clinic-partner-auth.js",
+  "/clinic-postal-code.js",
+  "/clinic-partner-email-link.js",
+  "/clinic-partner-password.html",
+  "/clinic-partner-password.js",
+  "/clinic-partner-password-policy.js",
+  "/clinic-reservation.html",
+  "/clinic-reservation.js",
+  "/clinic-partner-shared.js",
+  "/admin/clinic-partners.html",
+  "/admin/clinic-partners.js",
+  "/clinic-partner-login.html",
+  "/clinic-partner-register.html",
+  "/clinic-partner-auth-demo.css",
+  "/clinic-partner-auth-demo.js",
+]);
 const GEMINI_VIEW_DIRECTIONS = new Set(["front", "left45", "right45", "left90", "right90", "up", "down"]);
 const DIRECTIONAL_PLAN_TYPES = new Set(["trial", "monthly", "annual"]);
 const GEMINI_IMAGE_MIME_TYPES = new Set(["image/png", "image/jpeg", "image/webp"]);
@@ -644,8 +666,17 @@ function buildFaceGeometryGuide(value) {
 }
 
 function serveStatic(request, response) {
-  const requestUrl = new URL(request.url, `http://localhost:${port}`);
-  const urlPath = decodeURIComponent(requestUrl.pathname);
+  let requestUrl, urlPath;
+  try {
+    requestUrl = new URL(request.url, `http://localhost:${port}`);
+    urlPath = decodeURIComponent(requestUrl.pathname);
+  } catch {
+    sendJson(response, 400, {error:"URLが不正です。"});
+    return;
+  }
+  if (urlPath.includes("\\") || urlPath.includes("\0") || urlPath.split("/").includes("..")) {
+    response.writeHead(404);response.end("Not found");return;
+  }
   // Only explicitly public assets may be served. Never expose .env, source,
   // dependencies, Git metadata or server-side access policy.
   const logoFile = decodeURIComponent("/%E3%83%AD%E3%82%B4.png");
@@ -658,8 +689,7 @@ function serveStatic(request, response) {
   const publicFiles = new Set([
     "/", "/index.html", "/login.html", "/home.html", "/home.js", "/home.css", "/app.html", "/mypage.html", "/mypage.js", "/mypage-model.js", "/mypage.css", "/style.css", "/script.js", "/auth-client.js", "/auth-core.js", "/login-page.js",
     "/clinic-booking-demo.html", "/clinic-booking-demo.css", "/clinic-booking-demo.js", "/clinic-booking-demo-store.js", "/clinic-portal-bookings-demo.js",
-    "/clinic-partner.html", "/clinic-partner.js", "/clinic-partner-profile.js", "/clinic-partner-layout.css", "/clinic-partner-auth.js", "/clinic-postal-code.js", "/clinic-partner-email-link.js", "/clinic-partner-password.html", "/clinic-partner-password.js", "/clinic-partner-password-policy.js", "/clinic-reservation.html", "/clinic-reservation.js", "/clinic-partner-shared.js", "/admin/clinic-partners.html", "/admin/clinic-partners.js",
-    "/clinic-partner-login.html", "/clinic-partner-register.html", "/clinic-partner-auth-demo.css", "/clinic-partner-auth-demo.js",
+    ...CLINIC_PARTNER_PUBLIC_FILES,
     "/clinic-portal-demo.html", "/clinic-portal-demo.css", "/clinic-portal-demo.js",
     "/clinics.html", "/clinic-search.js", "/clinic-search.css", "/account-data.js", "/face-analysis.js", "/input-guard.js", "/simulation-adjustments.js", "/history.html", "/history-page.js", "/history-page.css", "/register.html", "/reset-password.html", "/help.html", "/help.js", "/help.css", "/admin-clinics.html", "/admin-clinics.js", "/admin-clinics.css", "/data/clinics.js", "/data/clinic-details.js", "/chat.css",
     "/navigation.js", "/navigation.css", "/profile-edit.html", "/profile-edit.js", "/chat.html", "/chat.js", "/plans.html", "/plans.js", "/plan-policy.js", "/assets/scan-audio/start.mp3", "/assets/scan-audio/front.mp3", "/assets/scan-audio/left (2).mp3", "/assets/scan-audio/right (2).mp3", "/assets/scan-audio/up (2).mp3", "/assets/scan-audio/down.mp3", "/assets/scan-audio/retry.mp3", "/assets/scan-audio/move-closer.mp3", "/assets/scan-audio/move-away.mp3", "/assets/scan-audio/adjust-left.mp3", "/assets/scan-audio/adjust-right.mp3", "/assets/scan-audio/adjust-up.mp3", "/assets/scan-audio/adjust-down.mp3", "/admin/", "/admin/index.html", "/admin/plans.html", "/admin/plans.js", "/admin/sales.html", "/admin/sales.js", "/admin/clinics.html", "/admin/users.html", "/admin/users.js", "/admin/api-usage.html", "/admin/api-usage.js", "/admin/inquiries.html", "/admin/inquiries.js", "/admin/admin.js", "/admin/admin.css", "/admin/sidebar.js", logoFile, latestLogoFile
@@ -669,13 +699,7 @@ function serveStatic(request, response) {
     response.end("Not found");
     return;
   }
-  const previewFiles = {
-    "/clinic-partner.html": "clinic-portal-demo.html",
-    "/clinic-partner-login.html": "clinic-partner-login-preview.html",
-    "/clinic-partner-register.html": "clinic-partner-register-preview.html",
-    "/clinic-reservation.html": "clinic-booking-demo.html"
-  };
-  const relativePath = !partnerLive && previewFiles[urlPath] ? previewFiles[urlPath] : urlPath === "/"
+  const relativePath = urlPath === "/"
     ? "index.html"
     : urlPath === "/admin/"
       ? "admin/index.html"
@@ -684,10 +708,9 @@ function serveStatic(request, response) {
         : urlPath === "/admin/api-usage.html" || urlPath === "/admin/users.html"
           ? urlPath.replace(/^[/\\]+/, "")
       : urlPath.replace(/^[/\\]+/, "");
-  const safePath = path.normalize(relativePath).replace(/^(\.\.[/\\])+/, "");
-  const filePath = path.join(root, safePath);
-
-  if (!filePath.startsWith(root)) {
+  const filePath = path.resolve(root, relativePath);
+  const relativeToRoot = path.relative(root, filePath);
+  if (relativeToRoot === ".." || relativeToRoot.startsWith(".." + path.sep) || path.isAbsolute(relativeToRoot)) {
     response.writeHead(403);
     response.end("Forbidden");
     return;
