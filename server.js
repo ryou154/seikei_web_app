@@ -12,16 +12,19 @@ const { createClinicAdminStore, createClinicAdminHandler, requireAdmin } = requi
 const { createAdminUsersHandler } = require("./admin-users");
 const { INQUIRY_CATEGORIES, createInquiryStore, clean, normalizeCategory } = require("./inquiry-store");
 const { BillingUsageError, createBillingUsageService } = require("./billing-usage");
-const { getPlanPolicy, canUseChat, entitlementPlanType } = require("./plan-policy");
-const { createPlanAdminHandler } = require("./admin-plan-store");
+const { getPlanPolicy, entitlementPlanType } = require("./plan-policy");
+const { createPlanAdminHandler, getConfiguredPlanCatalog } = require("./admin-plan-store");
 const firebaseConfig = require("./firebase-config");
 const firestore = new Firestore({ projectId: process.env.FIREBASE_PROJECT_ID || firebaseConfig.projectId, databaseId: "(default)" });
-const accountDatabase = createStore(firestore);
+async function getServerPlanPolicy(planType) {
+  return getPlanPolicy(planType, await getConfiguredPlanCatalog(firestore));
+}
+const accountDatabase = createStore(firestore, { getPolicy: getServerPlanPolicy });
 const clinicDatabase = createClinicStore(firestore);
 const clinicAdminDatabase = createClinicAdminStore(firestore);
 const inquiryDatabase = createInquiryStore(firestore);
 const imageService = createImageService({ historyStore: accountDatabase });
-const handleAccount = createAccountHandler({ getStore: () => accountDatabase, deleteImages: imageService.deleteHistories, saveWithImages: imageService.saveWithImages });
+const handleAccount = createAccountHandler({ getStore: () => accountDatabase, getPolicy: getServerPlanPolicy, deleteImages: imageService.deleteHistories, saveWithImages: imageService.saveWithImages });
 const handleAccountDelete = createAccountDeleteHandler({ getStore: () => accountDatabase });
 const handleClinics = createClinicHandler({ getStore: () => clinicDatabase });
 const handleClinicAdmin = createClinicAdminHandler({ getStore: () => clinicAdminDatabase });
@@ -35,7 +38,6 @@ const port = Number(process.env.PORT || 3000);
 const apiKey = process.env.GEMINI_API_KEY;
 const root = __dirname;
 const GEMINI_VIEW_DIRECTIONS = new Set(["front", "left45", "right45", "left90", "right90", "up", "down"]);
-const DIRECTIONAL_PLAN_TYPES = new Set(["trial", "monthly", "annual"]);
 const GEMINI_IMAGE_MIME_TYPES = new Set(["image/png", "image/jpeg", "image/webp"]);
 const mimeTypes = {
   ".html": "text/html; charset=utf-8",
@@ -160,6 +162,11 @@ const server = http.createServer(async (request, response) => {
       sendJson(response, 200, await authorize(request));
       return;
     }
+    if (request.method === "GET" && request.url === "/api/plan-catalog") {
+      await authorize(request);
+      sendJson(response, 200, { plans: await getConfiguredPlanCatalog(firestore) });
+      return;
+    }
     if (request.method === "POST" && request.url === "/api/gemini-edit") {
       const auth = await authorize(request);
       await handleGeminiEdit(request, response, auth);
@@ -196,8 +203,9 @@ async function handleGeminiEdit(request, response, auth) {
 
   const body = await readJsonBody(request);
   const planType = entitlementPlanType(await accountDatabase.plan(auth.uid));
+  const policy = await getServerPlanPolicy(planType);
   const viewDirection = body.viewDirection || "front";
-  if (!new Set(["free", ...DIRECTIONAL_PLAN_TYPES]).has(planType)) {
+  if (!policy.directions.length) {
     sendJson(response, 400, { error: "プラン情報を確認できません。" });
     return;
   }
@@ -205,8 +213,8 @@ async function handleGeminiEdit(request, response, auth) {
     sendJson(response, 400, { error: "生成方向を確認してください。" });
     return;
   }
-  if (planType === "free" && viewDirection !== "front") {
-    sendJson(response, 403, { error: "無料プランでは正面画像のみ生成できます。" });
+  if (!policy.directions.includes(viewDirection)) {
+    sendJson(response, 403, { error: "現在のプランではこの方向の画像を生成できません。" });
     return;
   }
   const image = parseDataUrl(body.image);
@@ -271,15 +279,15 @@ async function handleGeminiEdit(request, response, auth) {
   });
 }
 
-async function consumeServerChat(uid, planType) {
-  if (planType === "annual") return true;
-  if (planType !== "trial" && planType !== "monthly") return false;
+async function consumeServerChat(uid, planType, chatLimit) {
+  if (chatLimit === Infinity) return true;
+  if (!Number.isInteger(chatLimit) || chatLimit <= 0) return false;
   const month = new Date().toISOString().slice(0, 7);
   const usageRef = firestore.collection("chatUsage").doc(`${uid}_${planType}_${month}`);
   return firestore.runTransaction(async (transaction) => {
     const snapshot = await transaction.get(usageRef);
     const used = Number(snapshot.exists ? snapshot.data()?.count : 0) || 0;
-    if (used >= 5) return false;
+    if (used >= chatLimit) return false;
     transaction.set(usageRef, { uid, planType, month, count: used + 1, updatedAt: new Date() }, { merge: true });
     return true;
   });
@@ -288,7 +296,8 @@ async function consumeServerChat(uid, planType) {
 async function handleGeminiChat(request, response, auth) {
   const accountPlan = await accountDatabase.plan(auth.uid);
   const planType = entitlementPlanType(accountPlan);
-  if (!canUseChat(planType, 0)) return sendJson(response, 403, { error: "チャット相談は有料プランまたは無料トライアルで利用できます。" });
+  const policy = await getServerPlanPolicy(planType);
+  if (policy.chatLimit !== Infinity && policy.chatLimit <= 0) return sendJson(response, 403, { error: "チャット相談は有料プランまたは無料トライアルで利用できます。" });
   if (!apiKey) return sendJson(response, 500, { error: "GEMINI_API_KEY が設定されていません。" });
   const body = await readJsonBody(request);
   const messages = Array.isArray(body.messages) ? body.messages.slice(-12) : [];
@@ -303,7 +312,7 @@ async function handleGeminiChat(request, response, auth) {
       return sendJson(response, 400, { error: "添付画像の形式が正しくありません。PNG・JPEG・WebPを使用してください。" });
     }
   }
-  if (!await consumeServerChat(auth.uid, planType)) return sendJson(response, 429, { error: "今月のチャット相談回数（5回）を使い切りました。" });
+  if (!await consumeServerChat(auth.uid, planType, policy.chatLimit)) return sendJson(response, 429, { error: `今月のチャット相談回数（${policy.chatLimit === Infinity ? "無制限" : policy.chatLimit + "回"}）を使い切りました。` });
   const prompt = [
     "あなたは美容医療・美容整形に関する情報整理を支援するチャットボットです。",
     "診断、治療の断定、効果の保証、緊急時の判断は行わず、医師への相談を促してください。",

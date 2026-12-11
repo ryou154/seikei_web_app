@@ -46,15 +46,13 @@
     const detail = element("current-plan-detail");
     if (!name || !detail) return;
     const planType = window.PlanPolicy?.currentPlanType?.() || "free";
-    const plan = { free: "無料プラン", trial: "無料トライアル", monthly: "月額プラン", annual: "年額プラン" }[planType];
-    const details = {
-      "無料プラン": "正面撮影・月10回まで",
-      "無料トライアル": "7方向・10回・チャット相談",
-      "月額プラン": "月30回・7方向・広告なし",
-      "年額プラン": "365回・7方向・広告なし"
-    };
-    name.textContent = plan;
-    detail.textContent = details[plan] || details["無料プラン"];
+    const entitlement = window.PlanPolicy?.currentEntitlementPlanType?.() || planType;
+    const labels = { free: "無料プラン", trial: "無料トライアル", monthly: "月額プラン", annual: "年額プラン" };
+    const policy = window.PlanPolicy?.getPlanPolicy?.(entitlement) || window.PlanPolicy?.getPlanPolicy?.("free");
+    const directionLabel = policy?.directions?.length === 1 ? "正面" : `${policy?.directions?.length || 0}方向`;
+    const chatLabel = policy?.chatLimit === Infinity ? "チャット相談 無制限" : `チャット相談 ${policy?.chatLimit || 0}回`;
+    name.textContent = `${labels[planType] || labels.free}${planType === "trial" ? `（${labels[entitlement] || labels.monthly}相当）` : ""}`;
+    detail.textContent = `${directionLabel}・${policy?.simulationLimit ?? 0}回・${chatLabel}${policy?.ads ? "・広告あり" : "・広告なし"}`;
   }
 
   async function selectPlan(button) {

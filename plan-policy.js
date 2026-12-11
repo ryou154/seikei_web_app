@@ -1,13 +1,60 @@
-const PLAN_POLICIES = Object.freeze({
-  free: { simulationLimit: 10, chatLimit: 0, historyLimit: 10, directions: ["front"], ads: true },
-  trial: { simulationLimit: 10, chatLimit: 5, historyLimit: 3, directions: ["front", "left45", "right45", "left90", "right90", "up", "down"], ads: false },
-  monthly: { simulationLimit: 30, chatLimit: 5, historyLimit: 10, directions: ["front", "left45", "right45", "left90", "right90", "up", "down"], ads: false },
-  annual: { simulationLimit: 365, chatLimit: Infinity, historyLimit: 50, directions: ["front", "left45", "right45", "left90", "right90", "up", "down"], ads: false }
+const DIRECTION_NAMES = Object.freeze(["front", "left45", "right45", "left90", "right90", "up", "down"]);
+const ALLOWED_DIRECTION_COUNTS = Object.freeze([0, 1, DIRECTION_NAMES.length]);
+const PLAN_KEYS = Object.freeze(["free", "trial", "monthly", "annual", "topup"]);
+const PLAN_LIMITS = Object.freeze({ monthlyPrice: 1000000, annualPrice: 1000000, simulations: 100000, historyLimit: 1000, chat: 100000 });
+const DEFAULT_PLAN_CATALOG = Object.freeze({
+  free: Object.freeze({ name: "無料プラン", monthlyPrice: 0, annualPrice: 0, simulations: 10, reset: "月次", directions: 1, historyLimit: 10, chat: 0, ads: true, trial: false }),
+  trial: Object.freeze({ name: "無料トライアル", monthlyPrice: 0, annualPrice: 0, simulations: 10, reset: "1か月", directions: 7, historyLimit: 3, chat: 5, ads: false, trial: true }),
+  monthly: Object.freeze({ name: "有料プラン（月額）", monthlyPrice: 1500, annualPrice: 0, simulations: 30, reset: "月次", directions: 7, historyLimit: 10, chat: 5, ads: false, trial: false }),
+  annual: Object.freeze({ name: "有料プラン（年額）", monthlyPrice: 0, annualPrice: 15000, simulations: 365, reset: "年次", directions: 7, historyLimit: 50, chat: "無制限", ads: false, trial: false }),
+  topup: Object.freeze({ name: "シミュレーション追加（15回）", monthlyPrice: 580, annualPrice: 0, simulations: 15, reset: "買い切り", directions: 0, historyLimit: 0, chat: 0, ads: false, trial: false })
 });
 
-function getPlanPolicy(planType = "free") {
+function copyPlanCatalog(value = DEFAULT_PLAN_CATALOG) {
+  return JSON.parse(JSON.stringify(value));
+}
+function invalidPlanSetting(message) {
+  return Object.assign(new Error(message), { status: 400 });
+}
+function normalizePlanCatalog(input) {
+  if (!input || typeof input !== "object" || Array.isArray(input)) throw invalidPlanSetting("プラン設定が不正です。");
+  const catalog = {};
+  for (const key of PLAN_KEYS) {
+    const source = input[key];
+    if (!source || typeof source !== "object" || Array.isArray(source)) throw invalidPlanSetting("すべてのプランを入力してください。");
+    const name = typeof source.name === "string" ? source.name.trim().slice(0, 80) : "";
+    const reset = typeof source.reset === "string" ? source.reset.trim().slice(0, 30) : "";
+    const chat = source.chat === "無制限" ? "無制限" : source.chat;
+    if (!name || !reset || !(chat === "無制限" || (typeof chat === "number" && Number.isInteger(chat) && chat >= 0 && chat <= PLAN_LIMITS.chat))) {
+      throw invalidPlanSetting("プラン名・リセット周期・チャット回数を確認してください。");
+    }
+    const item = { ...DEFAULT_PLAN_CATALOG[key], name, reset, chat };
+    for (const field of ["monthlyPrice", "annualPrice", "simulations", "historyLimit"]) {
+      const value = source[field];
+      if (typeof value !== "number" || !Number.isInteger(value) || value < 0 || value > PLAN_LIMITS[field]) throw invalidPlanSetting(`${field} の値が不正です。`);
+      item[field] = value;
+    }
+    const directions = source.directions;
+    if (typeof directions !== "number" || !Number.isInteger(directions) || !ALLOWED_DIRECTION_COUNTS.includes(directions)) throw invalidPlanSetting("撮影方向数は0・1・7のいずれかで指定してください。");
+    item.directions = directions;
+    item.ads = source.ads === true;
+    item.trial = source.trial === true;
+    catalog[key] = item;
+  }
+  return catalog;
+}
+function policyFromCatalogEntry(entry) {
+  const directions = Math.max(0, Math.min(DIRECTION_NAMES.length, entry.directions));
+  return { simulationLimit: entry.simulations, chatLimit: entry.chat === "無制限" ? Infinity : entry.chat, historyLimit: entry.historyLimit, directions: DIRECTION_NAMES.slice(0, directions), ads: entry.ads };
+}
+let configuredCatalog = copyPlanCatalog();
+const PLAN_POLICIES = Object.freeze(Object.fromEntries(Object.entries(DEFAULT_PLAN_CATALOG).filter(([key]) => key !== "topup").map(([key, entry]) => [key, policyFromCatalogEntry(entry)])));
+function getPlanCatalog() { return copyPlanCatalog(configuredCatalog); }
+function setPlanCatalog(input) { configuredCatalog = normalizePlanCatalog(input); return getPlanCatalog(); }
+function getPlanPolicy(planType = "free", catalog = configuredCatalog) {
   const normalized = planType === "trial-monthly" ? "monthly" : planType === "trial-annual" ? "annual" : planType;
-  return PLAN_POLICIES[normalized] || PLAN_POLICIES.free;
+  const entry = catalog?.[normalized] || catalog?.free || DEFAULT_PLAN_CATALOG.free;
+  return policyFromCatalogEntry(entry);
 }
 function isPaidPlan(planType = currentEntitlementPlanType()) { return getPlanPolicy(planType).directions.length > 1; }
 function canUseChat(planType, used = 0) { const limit = getPlanPolicy(planType).chatLimit; return limit === Infinity || used < limit; }
@@ -46,6 +93,13 @@ function applySubscription(plan) {
 async function initialize() {
   const uid = window.AppAuth?.uid;
   if (!uid) { initializedUid = null; subscription = null; return currentPlanType(); }
+  try {
+    const catalogResponse = await window.AppAuth.fetch("/api/plan-catalog", { cache: "no-store" });
+    const catalogData = await catalogResponse.json().catch(() => ({}));
+    if (catalogResponse.ok && catalogData.plans) setPlanCatalog(catalogData.plans);
+  } catch (error) {
+    console.warn("プラン設定を読み込めなかったため、既定の設定を使用します。", error);
+  }
   if (initializedUid === uid && subscription) return currentPlanType();
   const response = await window.AppAuth.fetch("/api/account/plan", { cache: "no-store" });
   const data = await response.json().catch(() => ({}));
@@ -121,6 +175,6 @@ function refundServerSimulation(operationId, period) { return usageRequest("refu
 function addServerBonusSimulations() { return usageRequest("addTestTopup"); }
 async function migrateServerTopups() { const count = migrateLegacyBonusSimulations(); const data = await usageRequest("migrateLegacyTopup", { count }); localStorage.setItem(bonusUsageKey(), "0"); return data; }
 
-const PlanPolicy = { PLAN_POLICIES, getPlanPolicy, isPaidPlan, canUseChat, canGenerateDirection, effectivePlanType, entitlementPlanType, currentPlanType, currentEntitlementPlanType, initialize, setPlan, cancelPlan, getSubscription, reset, usageKey, getUsage, canConsumeSimulation, consumeSimulation, consumeChat, addBonusSimulations, getServerUsage, consumeServerSimulation, refundServerSimulation, addServerBonusSimulations, migrateServerTopups };
+const PlanPolicy = { PLAN_POLICIES, DEFAULT_PLAN_CATALOG, DIRECTION_NAMES, ALLOWED_DIRECTION_COUNTS, normalizePlanCatalog, copyPlanCatalog, getPlanCatalog, setPlanCatalog, getPlanPolicy, isPaidPlan, canUseChat, canGenerateDirection, effectivePlanType, entitlementPlanType, currentPlanType, currentEntitlementPlanType, initialize, setPlan, cancelPlan, getSubscription, reset, usageKey, getUsage, canConsumeSimulation, consumeSimulation, consumeChat, addBonusSimulations, getServerUsage, consumeServerSimulation, refundServerSimulation, addServerBonusSimulations, migrateServerTopups };
 if (typeof window !== "undefined") window.PlanPolicy = PlanPolicy;
 if (typeof module !== "undefined") module.exports = PlanPolicy;
