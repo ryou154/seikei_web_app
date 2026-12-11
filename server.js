@@ -113,7 +113,7 @@ const server = http.createServer(async (request, response) => {
       }
       return;
     }
-    if (request.url === "/api/admin/plans" || request.url === "/api/admin/sales") {
+    if (request.url === "/api/admin/plans" || request.url.split("?")[0] === "/api/admin/sales") {
       const result = await handlePlanAdmin(request);
       sendJson(response, result.status, result.data);
       return;
@@ -745,3 +745,4 @@ function sendResult(response, result) {
   }
   sendJson(response, result.status, result.data);
 }
+
