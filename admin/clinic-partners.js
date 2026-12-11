@@ -25,69 +25,26 @@ async function load() {
             const appliedAt = new Date(application.appliedAt);
             if (Number.isFinite(appliedAt.getTime())) card.append(el("p", "申請日時：" + appliedAt.toLocaleString("ja-JP", {timeZone:"Asia/Tokyo"}), "muted"));
             const form = el("form"),
-              label = el("label", "登録済みクリニックを検索"),
-              input = el("input"),
-              search = button("院を検索", async () => {
-                try {
-                  const result = await api(
-                    "/api/admin/clinic-partners/clinics?" +
-                      new URLSearchParams({
-                        keyword: input.value,
-                        limit: "20",
-                      }),
-                  );
-                  const placeholder = el("option", "選択してください");
-                  placeholder.value = "";
-                  select.replaceChildren(placeholder);
-                  result.clinics.forEach((c) => {
-                    const option = el(
-                      "option",
-                      `${c.name} ／ ${c.prefecture} ${c.city} ／ ${c.officialUrl}`,
-                    );
-                    option.value = c.id;
-                    select.append(option);
-                  });
-                } catch (e) {
-                  message(e.message);
-                }
-              }),
-              select = el("select"),
               check = el("input"),
-              confirmation = el(
-                "label",
-                "申請者の所属・本人と、公式連絡先・対象院を照合しました。",
-              );
-            input.placeholder = "例：エースクリニック";
-            input.maxLength = 80;
-            label.append(input);
-            select.setAttribute("aria-label", "紐付けるクリニック");
-            select.required = true;
-            const placeholder = el("option", "院を検索して選択してください");
-            placeholder.value = "";
-            select.append(placeholder);
+              confirmation = el("label", "申請者の所属・本人と、クリニックの公式連絡先を照合しました。");
             check.type = "checkbox";
             check.required = true;
             confirmation.prepend(check);
             const approve = el(
               "button",
-              "このクリニックの担当者として承認",
+              "新しいクリニックとして承認",
               "button primary",
             );
             approve.type = "submit";
-            form.append(label, search, select, confirmation, approve);
+            form.append(confirmation, approve);
             form.addEventListener("submit", async (event) => {
               event.preventDefault();
-              if (!select.value) {
-                message("紐付ける院を選択してください。");
-                return;
-              }
               approve.disabled = true;
               try {
                 const reviewed = await api("/api/admin/clinic-partners/" + application.uid, {
                   method: "PATCH",
                   body: {
                     status: "approved",
-                    clinicId: select.value,
                     confirmed: check.checked,
                   },
                 });

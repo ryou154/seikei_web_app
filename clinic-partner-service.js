@@ -324,7 +324,10 @@ function createPartnerService(db, {passwordVerifier = passwordState, sendLoginIn
         !["approved", "rejected", "revoked"].includes(body.status)
       )
         fail("所属・本人確認を行ってから承認してください。");
-      const cid = body.status === "approved" ? id(body.clinicId) : null;
+      const createNew = body.status === "approved" && !body.clinicId;
+      const cid = body.status === "approved"
+        ? createNew ? "partner-" + createHash("sha256").update(id(uid)).digest("hex").slice(0, 32) : id(body.clinicId)
+        : null;
       const result = await db.runTransaction(async (tx) => {
         const mr = memberRef(uid),
           m = (await tx.get(mr)).data();
@@ -339,8 +342,9 @@ function createPartnerService(db, {passwordVerifier = passwordState, sendLoginIn
         if (cid) {
           publicClinic = (await tx.get(ref("clinics", cid))).data();
           existing = (await tx.get(clinicRef(cid))).data();
-          if (!publicClinic || publicClinic.publicationStatus !== "published")
+          if (!createNew && (!publicClinic || publicClinic.publicationStatus !== "published"))
             fail("公開済みクリニックのIDを確認してください。");
+          if (createNew && ((publicClinic && publicClinic.createdByPartnerUid !== uid) || (existing && existing.createdByPartnerUid !== uid))) fail("新規クリニックの登録先を確認してください。", 409);
         }
         const at = new Date().toISOString(),
           next = {
@@ -351,6 +355,17 @@ function createPartnerService(db, {passwordVerifier = passwordState, sendLoginIn
             reviewedAt: at,
             ...(body.status === "approved" ? {loginInvitation:{status:"pending"}} : {}),
           };
+        if (createNew && !publicClinic) {
+          const address = m.address || "";
+          const prefecture = require("./account-store").PREFECTURES.find(value=>address.startsWith(value)) || "";
+          const city = prefecture ? address.slice(prefecture.length).match(/^(.+?[市区町村])/)?.[1] || "" : "";
+          publicClinic = {
+            name:m.clinicName, address, postalCode:m.postalCode || "", phone:m.phone, officialUrl:m.officialUrl,
+            prefecture, city, publicationStatus:"draft", verificationStatus:"needs_review",
+            treatments:[], pricing:[], createdAt:at, updatedAt:at, createdByPartnerUid:uid,
+          };
+          tx.set(ref("clinics", cid), publicClinic);
+        }
         tx.set(mr, next);
         if (cid && !existing)
           tx.set(clinicRef(cid), {
@@ -363,6 +378,7 @@ function createPartnerService(db, {passwordVerifier = passwordState, sendLoginIn
             status: "active",
             settings: defaultSettings(),
             createdAt: at,
+            ...(createNew ? {createdByPartnerUid:uid} : {}),
           });
         tx.set(db.collection("clinicPartnerApprovalAudit").doc(randomUUID()), {
           actorUid: admin.uid,

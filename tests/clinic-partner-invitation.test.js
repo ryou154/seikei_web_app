@@ -45,3 +45,18 @@ test('registration completion waits for approval without requesting a login emai
  const get=id=>{if(!nodes.has(id))nodes.set(id,{hidden:false,textContent:'',focus(){}});return nodes.get(id);};
  const context={auth:()=>({currentUser:{uid:'staff'},refreshSession:async()=>true}),$:get,api:async path=>{calls.push(path);return {};},sessionStorage:{removeItem(){}},draftKey:'draft',renderAccount(){},sendLoginNotice:async()=>{throw Error('must not send before approval');}};vm.createContext(context);vm.runInContext(source.slice(start,end),context);assert.equal(await vm.runInContext('applySaved()',context),true);assert.deepEqual(calls,['/api/partner/apply']);assert.match(get('login-email-status').textContent,/承認後/);
 });
+
+test('approving a new clinic needs no registered clinic and creates its records before sending',async()=>{
+ const f=await fixture();const result=await f.service.review(admin,staff.uid,{status:'approved',confirmed:true});const cid=result.application.clinicId;
+ assert.match(cid,/^partner-[a-f0-9]{32}$/);assert.notEqual(cid,'clinic-a');const listing=f.db.values.get('clinics/'+cid),management=f.db.values.get('clinicPartnerClinics/'+cid);
+ assert.equal(listing.name,'Test Clinic');assert.equal(listing.address,'Test address');assert.equal(listing.publicationStatus,'draft');assert.equal(listing.createdByPartnerUid,staff.uid);assert.deepEqual(listing.pricing,[]);assert.equal(management.name,'Test Clinic');assert.equal(management.status,'active');assert.equal(management.settings.enabled,false);assert.equal(result.loginInvitation.status,'sent');assert.deepEqual(f.calls,[staff.email]);
+});
+test('concurrent approval does not create duplicate new clinics or duplicate invitations',async()=>{
+ const f=await fixture();const results=await Promise.allSettled([f.service.review(admin,staff.uid,{status:'approved',confirmed:true}),f.service.review(admin,staff.uid,{status:'approved',confirmed:true})]);assert.equal(results.filter(r=>r.status==='fulfilled').length,1);assert.equal(results.find(r=>r.status==='rejected').reason.status,409);assert.equal([...f.db.values.keys()].filter(k=>k.startsWith('clinics/partner-')).length,1);assert.equal([...f.db.values.keys()].filter(k=>k.startsWith('clinicPartnerClinics/partner-')).length,1);assert.equal(f.calls.length,1);
+});
+test('a failed approval transaction leaves no newly created clinic and sends no invitation',async()=>{
+ const f=await fixture(),original=f.db.runTransaction.bind(f.db);f.db.runTransaction=fn=>original(async tx=>{await fn(tx);throw Error('commit failed');});await assert.rejects(f.service.review(admin,staff.uid,{status:'approved',confirmed:true}),/commit failed/);assert.equal(f.db.values.get('clinicPartnerMembers/'+staff.uid).status,'pending');assert.equal([...f.db.values.keys()].filter(k=>k.startsWith('clinics/partner-')||k.startsWith('clinicPartnerClinics/partner-')).length,0);assert.equal(f.calls.length,0);
+});
+test('approval screen creates a new clinic without a clinic search or selector',()=>{
+ const fs=require('node:fs');const js=fs.readFileSync(require.resolve('../admin/clinic-partners.js'),'utf8');assert.doesNotMatch(js,/院を検索|紐付けるクリニック|select\.value|clinicId: select/);assert.match(js,/新しいクリニックとして承認/);
+});
