@@ -156,8 +156,9 @@ function currentPlanName() {
   try { return localStorage.getItem("seikei-selected-plan") || "無料プラン"; } catch { return "無料プラン"; }
 }
 function isPaidPlan() {
-  const planType = window.PlanPolicy?.currentPlanType?.();
-  if (planType) return ["trial", "monthly", "annual"].includes(planType);
+  const planType = window.PlanPolicy?.currentEntitlementPlanType?.() || window.PlanPolicy?.currentPlanType?.();
+  const policy = planType && window.PlanPolicy?.getPlanPolicy?.(planType);
+  if (policy) return policy.directions.length > 1;
   return ["スタンダード", "プレミアム", "月額プラン", "年額プラン", "無料トライアル"].includes(currentPlanName());
 }
 function setSimulationStep(step) {
@@ -168,7 +169,12 @@ function setSimulationStatus(message) {
   if (simulationStatus) simulationStatus.textContent = message || "";
   simulationError?.classList.add("hidden");
 }
-function setSimulationProgress(completed, total = 7) {
+function getSimulationDirections() {
+  const planType = window.PlanPolicy?.currentEntitlementPlanType?.() || window.PlanPolicy?.currentPlanType?.() || "free";
+  const configured = window.PlanPolicy?.getPlanPolicy?.(planType)?.directions;
+  return Array.isArray(configured) && configured.length ? configured : ["front"];
+}
+function setSimulationProgress(completed, total = getSimulationDirections().length) {
   const safeCompleted = Math.max(0, Math.min(total, completed));
   const percentage = Math.round((safeCompleted / total) * 100);
   const text = safeCompleted >= total ? "" : `${percentage}%生成中（${safeCompleted}/${total}方向）`;
@@ -1177,7 +1183,7 @@ simulateButton.addEventListener("click", async () => {
   if (simulateButton.disabled) return;
   try { await window.PlanPolicy?.initialize?.(); }
   catch (error) { showSimulationError(error.message || "プランを確認できませんでした。"); return; }
-  const planType = window.PlanPolicy?.currentPlanType?.() || "free";
+  const planType = window.PlanPolicy?.currentEntitlementPlanType?.() || window.PlanPolicy?.currentPlanType?.() || "free";
   const plan = window.PlanPolicy?.getPlanPolicy?.(planType);
   let usageSnapshot;
   try { usageSnapshot = await window.PlanPolicy?.getServerUsage?.(); }
@@ -1671,7 +1677,7 @@ async function renderResult(result) {
 }
 
 async function generateDirectionalAfterImages(result, frontImage, onProgress = () => {}) {
-  const directions = ["front", "left45", "right45", "left90", "right90", "up", "down"];
+  const directions = getSimulationDirections();
   const generated = { front: frontImage };
   let completed = 1;
   onProgress(completed, directions.length);
@@ -1735,7 +1741,14 @@ function renderDirectionalAfterViewer(container, frontImage, result, generated =
   const image = container.querySelector(".directional-after-image");
   const status = container.querySelector(".directional-after-status");
   const tabs = container.querySelectorAll(".directional-after-tab");
-  tabs.forEach((tab) => tab.addEventListener("click", async () => {
+  const allowedDirections = new Set(getSimulationDirections());
+  tabs.forEach((tab) => { if (!allowedDirections.has(tab.dataset.direction)) tab.remove(); });
+  if (allowedDirections.size <= 1) {
+    container.querySelector(".directional-after-controls")?.remove();
+    container.querySelector(".directional-after-status").textContent = "正面のAfter画像";
+  }
+  const availableTabs = container.querySelectorAll(".directional-after-tab");
+  availableTabs.forEach((tab) => tab.addEventListener("click", async () => {
     const direction = tab.dataset.direction;
     tabs.forEach((item) => {
       const active = item === tab;
@@ -1988,7 +2001,7 @@ async function createGeminiAfterImage(result, sourceImage = selectedImageData, v
     method: "POST",
     headers: {
       "Content-Type": "application/json",
-      "x-meylon-plan": window.PlanPolicy?.currentPlanType?.() || "free"
+      "x-meylon-plan": window.PlanPolicy?.currentEntitlementPlanType?.() || window.PlanPolicy?.currentPlanType?.() || "free"
     },
     body: JSON.stringify({
       image: preparedImage.data,

@@ -5,16 +5,18 @@ const state = document.createElement("p"); state.id = "plans-state"; content.que
 const planCardTypes = { "無料プラン": "free", "月額プラン": "monthly", "年額プラン": "annual" };
 function refreshState() {
   const type = window.PlanPolicy.currentPlanType();
+  const entitlement = window.PlanPolicy.currentEntitlementPlanType?.() || type;
   const labels = { free: "無料プラン", trial: "無料トライアル", monthly: "月額プラン", annual: "年額プラン" };
   const ends = Number(localStorage.getItem("meylon-plan-ends-at"));
   const cancelled = localStorage.getItem("meylon-plan-cancelled") === "true";
-  state.textContent = `現在のプラン：${labels[type] || labels.free}${ends ? ` / 利用期限：${new Date(ends).toLocaleDateString("ja-JP")}` : ""}${cancelled ? " / 次回更新停止済み" : ""}`;
+  state.textContent = `現在のプラン：${labels[type] || labels.free}${type === "trial" ? `（${labels[entitlement] || labels.monthly}相当）` : ""}${ends ? ` / 利用期限：${new Date(ends).toLocaleDateString("ja-JP")}` : ""}${cancelled ? " / 次回更新停止済み" : ""}`;
 
-  const selectedCardType = type === "trial" ? "monthly" : type;
+  const selectedCardType = entitlement;
   document.querySelectorAll("[data-plan]").forEach((button) => {
     const isCurrent = planCardTypes[button.dataset.plan] === selectedCardType;
     const card = button.closest(".plan-card");
     card?.classList.toggle("plan-card-current", isCurrent);
+    card?.classList.toggle("is-current-plan", isCurrent);
     button.disabled = isCurrent;
     button.textContent = isCurrent ? "現在のご利用プラン" : "このプランに切り替える";
     if (isCurrent) button.setAttribute("aria-current", "true");

@@ -1,6 +1,6 @@
 const { Firestore } = require("@google-cloud/firestore");
 const { authorize } = require("./auth-server");
-const { getPlanPolicy, isPaidPlan, effectivePlanType } = require("./plan-policy");
+const { getPlanPolicy, effectivePlanType, entitlementPlanType } = require("./plan-policy");
 const PARTS = ["style", "eye", "nose", "face", "mouth", "forehead"];
 const FIELDS = ["gender", ...PARTS, "imageEngine", "budget", "downtime", "clinicPriority", "priority"];
 const DETAIL_OPTIONS = new Set([
@@ -75,13 +75,14 @@ function normalizePlan(input, previous = null, now = Date.now()) {
   const planType = input.planType;
   const samePlan = previous?.planType === planType;
   if (planType === "free") return {
-    planType, startedAt: null, endsAt: null, trialStartedAt: previous?.trialStartedAt || null,
+    planType, trialPlanType: previous?.trialPlanType || null, startedAt: null, endsAt: null, trialStartedAt: previous?.trialStartedAt || null,
     trialEndedAt: effectivePlanType(previous, now) === "trial" ? now : previous?.trialEndedAt || null,
     cancelled: false, updatedAt: new Date(now).toISOString()
   };
   const keepCurrentTerm = samePlan && Number(previous?.endsAt) > now;
   return {
     planType,
+    trialPlanType: previous?.trialPlanType || planType,
     startedAt: keepCurrentTerm ? previous.startedAt : now,
     endsAt: keepCurrentTerm ? previous.endsAt : now + (planType === "annual" ? 365 : 30) * 24 * 60 * 60 * 1000,
     trialStartedAt: previous?.trialStartedAt || now,
@@ -167,7 +168,7 @@ function validId(id) {
   if (typeof id !== "string" || !/^[a-zA-Z0-9-]{16,64}$/.test(id)) throw new InputError("履歴IDが不正です。");
   return id;
 }
-function createStore(db) {
+function createStore(db, { getPolicy = getPlanPolicy } = {}) {
   function ref(uid, name) {
     if (typeof uid !== "string" || !uid || uid.includes("/")) throw new InputError("利用者IDが不正です。");
     return db.collection("users").doc(uid).collection("private").doc(name);
@@ -200,7 +201,7 @@ function createStore(db) {
         let simulations = Number(current.simulations) || 0;
         let consumedBonus = false;
         if (simulations < limit) simulations += 1;
-        else if (isPaidPlan(planType) && bonusSimulations > 0) { bonusSimulations -= 1; consumedBonus = true; }
+        else if ((await getPolicy(planType)).directions.length > 1 && bonusSimulations > 0) { bonusSimulations -= 1; consumedBonus = true; }
         else return { ok: false, usage: { ...current, bonusSimulations } };
         const nextOperations = { ...operations, [operationId]: { consumedBonus, at: Date.now() } };
         for (const oldId of Object.keys(nextOperations).slice(0, Math.max(0, Object.keys(nextOperations).length - 100))) delete nextOperations[oldId];
@@ -286,7 +287,7 @@ function createStore(db) {
   };
 }
 const { readJson: readBody } = require("./json-body");
-function createAccountHandler({ authenticate = authorize, getStore, deleteImages = async () => {}, saveWithImages } = {}) {
+function createAccountHandler({ authenticate = authorize, getStore, deleteImages = async () => {}, saveWithImages, getPolicy = getPlanPolicy } = {}) {
   let store;
   getStore ||= () => (store ||= createStore(new Firestore({ projectId: process.env.FIREBASE_PROJECT_ID, databaseId: "(default)" })));
   return async (request) => {
@@ -323,8 +324,8 @@ function createAccountHandler({ authenticate = authorize, getStore, deleteImages
       if (resource === "usage") {
         if (id || method === "DELETE") return { status: 405, data: { error: "Method not allowed" } };
         const plan = await database.plan(uid);
-        const planType = effectivePlanType(plan);
-        const policy = getPlanPolicy(planType);
+        const planType = entitlementPlanType(plan);
+        const policy = await getPolicy(planType);
         const period = usagePeriod(planType, plan);
         if (method === "GET") return { status: 200, data: { usage: await database.usage(uid, period), planType, period, limit: policy.simulationLimit } };
         if (payload.action === "consumeSimulation") {
@@ -340,11 +341,11 @@ function createAccountHandler({ authenticate = authorize, getStore, deleteImages
           return { status: 200, data: { refunded: await database.refundSimulation(uid, refundPeriod, operationId) } };
         }
         if (payload.action === "addTestTopup") {
-          if (!isPaidPlan(planType)) throw new InputError("追加シミュレーションは有料プランで利用できます。", 403);
+          if (policy.directions.length <= 1) throw new InputError("追加シミュレーションは有料プランで利用できます。", 403);
           return { status: 200, data: { bonusSimulations: await database.addBonusSimulations(uid, 15), testOnly: true } };
         }
         if (payload.action === "migrateLegacyTopup") {
-          if (!isPaidPlan(planType)) throw new InputError("追加回数の引き継ぎには有料プランが必要です。", 403);
+          if (policy.directions.length <= 1) throw new InputError("追加回数の引き継ぎには有料プランが必要です。", 403);
           const count = Number(payload.count);
           if (!Number.isSafeInteger(count) || count < 0 || count > 1000) throw new InputError("引き継ぎ回数が不正です。");
           return { status: 200, data: await database.migrateLegacyBonusSimulations(uid, count) };
@@ -365,7 +366,7 @@ function createAccountHandler({ authenticate = authorize, getStore, deleteImages
       }
       let entries;
       const planType = effectivePlanType(await database.plan(uid));
-      const historyLimit = getPlanPolicy(planType).historyLimit;
+      const historyLimit = (await getPolicy(planType)).historyLimit;
       if (method === "GET") {
         entries = (await database.history(uid)).slice(0, historyLimit);
       } else if (method === "PUT") {
