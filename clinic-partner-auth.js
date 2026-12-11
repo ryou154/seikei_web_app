@@ -2,7 +2,6 @@ import "./auth-core.js";
 import { $, api } from "./clinic-partner-shared.js";
 import { temporaryPassword } from "./clinic-partner-password-policy.js";
 import {
-  sendClinicLoginLink,
   finishClinicEmailLink,
 } from "./clinic-partner-email-link.js";
 const page = document.body.dataset.partnerPage,
@@ -106,39 +105,9 @@ async function applySaved() {
   $("verification-panel").hidden = true;
   $("registration-success").hidden = false;
   $("registration-success").focus();
-  await sendLoginNotice();
+  $("login-email-status").textContent = "管理者の承認後、登録メールアドレスへログイン用URLを送信します。";
   return true;
 }
-async function sendLoginNotice() {
-  const status = $("login-email-status"),
-    button = $("send-clinic-login-link");
-  button.disabled = true;
-  status.textContent = "ログイン用リンクをメールで送信しています…";
-  try {
-    await sendClinicLoginLink({
-      sdk: auth().firebaseSdk,
-      auth: auth().firebaseAuth,
-      origin: location.origin,
-      storage: localStorage,
-    });
-    const localOnly = ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
-    status.textContent = localOnly
-      ? "ログイン用リンクを送信しました。この確認用リンクは同じPCで開いてください。スマートフォンで試す場合は、本番サイトから申請してください。"
-      : "登録したメールアドレスにログイン用リンクを送信しました。スマートフォンでも開けます。リンク先で登録メールアドレスを入力し、パスワードを設定してください。";
-    button.textContent = "ログイン用メールをもう一度送る";
-  } catch (e) {
-    status.textContent =
-      "申請は保存しましたが、ログインメールを送信できませんでした。" +
-      (messages[e.code] || "時間をおいて再試行してください。");
-    button.textContent = "ログインメールの送信を再試行";
-  } finally {
-    button.disabled = false;
-  }
-}
-$("send-clinic-login-link")?.addEventListener(
-  "click",
-  () => void sendLoginNotice(),
-);
 async function completeEmailLogin() {
   if (emailLoginBusy || emailLoginFinished) return;
   const form = $("email-link-form"),

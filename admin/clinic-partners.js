@@ -83,7 +83,7 @@ async function load() {
               }
               approve.disabled = true;
               try {
-                await api("/api/admin/clinic-partners/" + application.uid, {
+                const reviewed = await api("/api/admin/clinic-partners/" + application.uid, {
                   method: "PATCH",
                   body: {
                     status: "approved",
@@ -93,7 +93,9 @@ async function load() {
                 });
                 await load();
                 message(
-                  "所属を承認しました。予約受付は担当者が設定・開始します。",
+                  reviewed.loginInvitation?.status === "sent"
+                    ? "承認し、登録メールアドレスへのログイン案内メールの送信を受け付けました。"
+                    : "承認しました。案内メールは未送信です。下の一覧から再送してください。",
                 );
               } catch (e) {
                 message(e.message);
@@ -120,10 +122,25 @@ async function load() {
           })
         : [el("p", "承認待ちの申請はありません。", "empty")]),
     );
+    $("invitation-list").replaceChildren(...(result.invitationApplications || []).map(application => {
+      const card = el("section", null, "card user-history-card");
+      const status = application.loginInvitation?.status;
+      card.append(el("h2",application.clinicName), el("p",application.email), el("p", status === "sending" ? "承認済み・メール送信中（処理が中断された場合は2分後に再送できます）" : "承認済み・案内メール未送信"));
+      const retry = button("ログイン案内メールを再送", async()=>{
+        retry.disabled = true;
+        try {
+          const response = await api("/api/admin/clinic-partners/"+encodeURIComponent(application.uid)+"/login-invitation",{method:"POST"});
+          await load();
+          message(response.loginInvitation?.status === "sent" ? "ログイン案内メールの送信を受け付けました。" : response.loginInvitation?.status === "sending" ? "メール送信処理中です。しばらく待って再読み込みしてください。" : "送信できませんでした。時間をおいて再送してください。");
+        } catch(e) { message(e.message); } finally {retry.disabled=false;}
+      });
+      card.append(retry);return card;
+    }));
   } catch (e) {
     message(e.message);
     $("approval-count").textContent = "";
     $("approval-list").replaceChildren();
+    $("invitation-list").replaceChildren();
   }
 }
 $("reload-applications").addEventListener("click", () => void load());
@@ -145,6 +162,7 @@ window.addEventListener("app-authorized", () => void load());
 window.addEventListener("app-locked", () => {
   version++;
   $("approval-list").replaceChildren();
+  $("invitation-list").replaceChildren();
   $("approval-count").textContent = "";
 });
 if (window.AppAuth?.uid) void load();

@@ -54,8 +54,10 @@ function createPartnerHandler({
         )
           return {
             status: 200,
-            data: { applications: await service.applications() },
+            data: { applications: await service.applications(), invitationApplications: await service.invitationApplications() },
           };
+        const invitationMatch = /^\/api\/admin\/clinic-partners\/([a-zA-Z0-9_-]{1,128})\/login-invitation$/.exec(p);
+        if (invitationMatch && request.method === "POST" && !url.search) return {status:200,data:await service.sendInvitation(admin, invitationMatch[1])};
         const match =
           /^\/api\/admin\/clinic-partners\/([a-zA-Z0-9_-]{1,128})$/.exec(p);
         if (match && request.method === "PATCH" && !url.search)

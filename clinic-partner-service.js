@@ -164,7 +164,7 @@ const defaultSettings = () => ({
   closedDates: [],
   services: [],
 });
-function createPartnerService(db, {passwordVerifier = passwordState} = {}) {
+function createPartnerService(db, {passwordVerifier = passwordState, sendLoginInvitation} = {}) {
   const ref = (collection, key) => db.collection(collection).doc(id(key));
   const memberRef = (uid) => ref("clinicPartnerMembers", uid);
   const clinicRef = (cid) => ref("clinicPartnerClinics", cid);
@@ -172,6 +172,32 @@ function createPartnerService(db, {passwordVerifier = passwordState} = {}) {
   const patientRef = (cid, uid) =>
     clinicRef(cid).collection("patients").doc(id(uid));
   const medicalRef = (uid) => ref("patientTreatmentProfiles", uid);
+  async function sendInvitation(admin, uid) {
+    const mr = memberRef(uid), attempt = randomUUID();
+    const claimed = await db.runTransaction(async tx => {
+      const application = (await tx.get(mr)).data();
+      if (!application || application.status !== "approved") fail("承認済みの担当者だけに案内メールを送信できます。", 409);
+      const previous = application.loginInvitation;
+      if (previous?.status === "sending" && Date.now() - Date.parse(previous.attemptedAt) < 120000) return null;
+      if (previous?.status === "sent" && Date.now() - Date.parse(previous.sentAt) < 60000) fail("再送は1分以上あけてください。", 429);
+      const invitation = { status:"sending", attempt, attemptedAt:new Date().toISOString(), actorUid:admin.uid };
+      tx.update(mr, {loginInvitation:invitation});
+      return {email:application.email, invitation};
+    });
+    if (!claimed) return {loginInvitation:{status:"sending"}};
+    let sent = false;
+    try {
+      if (!sendLoginInvitation) throw Error("Invitation sender is not configured");
+      await sendLoginInvitation(claimed.email);
+      sent = true;
+    } catch { /* Keep approval; expose a retry without provider secrets. */ }
+    const loginInvitation = { ...claimed.invitation, status:sent ? "sent" : "failed", ...(sent ? {sentAt:new Date().toISOString()} : {}) };
+    await db.runTransaction(async tx => {
+      const application = (await tx.get(mr)).data();
+      if (application?.status === "approved" && application.loginInvitation?.attempt === attempt) tx.update(mr, {loginInvitation});
+    });
+    return {loginInvitation};
+  }
   async function member(uid) {
     const value = (await memberRef(uid).get()).data();
     if (value?.status !== "approved" || !value.clinicId)
@@ -287,6 +313,11 @@ function createPartnerService(db, {passwordVerifier = passwordState} = {}) {
         .get();
       return s.docs.map((d) => d.data());
     },
+    async invitationApplications() {
+      const snapshot = await db.collection("clinicPartnerMembers").where("status", "==", "approved").limit(100).get();
+      return snapshot.docs.map(doc=>doc.data()).filter(application=>application.loginInvitation && application.loginInvitation.status !== "sent");
+    },
+    sendInvitation,
     async review(admin, uid, body) {
       if (
         body.confirmed !== true ||
@@ -294,7 +325,7 @@ function createPartnerService(db, {passwordVerifier = passwordState} = {}) {
       )
         fail("所属・本人確認を行ってから承認してください。");
       const cid = body.status === "approved" ? id(body.clinicId) : null;
-      return db.runTransaction(async (tx) => {
+      const result = await db.runTransaction(async (tx) => {
         const mr = memberRef(uid),
           m = (await tx.get(mr)).data();
         if (
@@ -318,6 +349,7 @@ function createPartnerService(db, {passwordVerifier = passwordState} = {}) {
             clinicId: body.status === "revoked" ? m.clinicId : cid,
             reviewedBy: admin.uid,
             reviewedAt: at,
+            ...(body.status === "approved" ? {loginInvitation:{status:"pending"}} : {}),
           };
         tx.set(mr, next);
         if (cid && !existing)
@@ -341,6 +373,12 @@ function createPartnerService(db, {passwordVerifier = passwordState} = {}) {
         });
         return { application: next };
       });
+      if (body.status === "approved") {
+        const invitation = await sendInvitation(admin, uid);
+        result.application.loginInvitation = invitation.loginInvitation;
+        Object.assign(result, invitation);
+      }
+      return result;
     },
     async profile(uid, body) {
       const {m, c} = await context(uid);
