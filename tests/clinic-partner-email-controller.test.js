@@ -103,3 +103,25 @@ test("a used link recovers only a matching server-authorized account", async () 
     assert.equal(denied.button.disabled, false);
   }
 });
+
+test("email verification returns to the registration form to finish the application", async () => {
+  const source = fs.readFileSync(require.resolve("../clinic-partner-auth.js"), "utf8"),
+    start = source.indexOf("async function sendVerification()"),
+    end = source.indexOf("async function applySaved()", start),
+    status = { textContent: "" },
+    events = [],
+    context = vm.createContext({
+      $: () => status,
+      location: { origin: "https://app.example" },
+      auth: () => ({
+        currentUser: { uid: "new-user" },
+        firebaseSdk: {
+          sendEmailVerification: async (_user, options) => events.push(options),
+        },
+      }),
+    });
+  vm.runInContext(source.slice(start, end), context);
+  await vm.runInContext("sendVerification()", context);
+  assert.equal(events[0].url, "https://app.example/clinic-partner-register.html");
+  assert.match(status.textContent, /申請はその操作後に送信されます/);
+});

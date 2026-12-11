@@ -74,10 +74,10 @@ document.querySelectorAll("[data-password]").forEach((b) =>
 async function sendVerification() {
   if (!auth()?.currentUser) return;
   await auth().firebaseSdk.sendEmailVerification(auth().currentUser, {
-    url: location.origin + "/clinic-partner-login.html",
+    url: location.origin + "/clinic-partner-register.html",
   });
   $("auth-status").textContent =
-    "確認メールを送信しました。メールのリンクを開いてから、この画面に戻ってください。";
+    "確認メールを送信しました。リンクを開いて確認を完了した後、この画面に戻り「メール確認後に続ける」を押してください。申請はその操作後に送信されます。";
 }
 async function applySaved() {
   const user = auth()?.currentUser;
