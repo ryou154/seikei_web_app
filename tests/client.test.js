@@ -236,3 +236,9 @@ test("logout failure permits retry through the existing account button", async (
   assert.equal(app.state.signOuts, 2);
   assert.equal(app.api.signedIn, false);
 });
+test('private clinic pages redirect anonymous visitors to clinic login and keep content locked',async()=>{
+ for(const page of ['/clinic-partner.html','/clinic-partner-password.html']){const app=await setup(page);await app.signedOut();assert.deepEqual(app.state.redirects,['/clinic-partner-login.html']);assert.equal(app.node('app-content').hidden,true);assert.equal(app.api.uid,null);await assert.rejects(app.api.fetch('/api/partner/session'),/ログイン/);}
+});
+test('clinic registration and login remain public for anonymous visitors',async()=>{
+ for(const page of ['/clinic-partner-register.html','/clinic-partner-login.html']){const app=await setup(page);await app.signedOut();assert.deepEqual(app.state.redirects,[]);assert.equal(app.api.uid,null);}
+});

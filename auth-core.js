@@ -1,6 +1,6 @@
 const clinicAuthMode = document.body?.dataset.clinicAuth ||
   (/^\/clinic-partner-(login|register)\.html$/.test(location.pathname) ? "public" :
-    location.pathname === "/clinic-partner.html" ? "private" : undefined);
+    ["/clinic-partner.html", "/clinic-partner-password.html"].includes(location.pathname) ? "private" : undefined);
 const isClinicLoginPage = location.pathname === "/clinic-partner-login.html";
 const isClinicEmailLink = isClinicLoginPage && /(?:^|[?&])mode=signIn(?:&|$)/.test(location.search || "");
 const status = document.getElementById("auth-status") || document.getElementById("mypage-status");
