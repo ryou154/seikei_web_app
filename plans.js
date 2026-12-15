@@ -4,12 +4,13 @@ const backLink = document.createElement("a"); backLink.href = "mypage.html"; bac
 const state = document.createElement("p"); state.id = "plans-state"; content.querySelector("section")?.prepend(state);
 const planCardTypes = { "無料プラン": "free", "月額プラン": "monthly", "年額プラン": "annual" };
 function refreshState() {
-  const type = window.PlanPolicy.currentPlanType();
-  const entitlement = window.PlanPolicy.currentEntitlementPlanType?.() || type;
-  const labels = { free: "無料プラン", trial: "無料トライアル", monthly: "月額プラン", annual: "年額プラン" };
+  const context = window.PlanPolicy.getPlanContext?.() || {};
+  const type = context.displayPlanType || "free";
+  const entitlement = context.entitlementPlanType || type;
+  const labels = { free: "無料プラン", "trial-monthly": "月額トライアル", "trial-annual": "年額トライアル", monthly: "月額プラン", annual: "年額プラン" };
   const ends = Number(localStorage.getItem("meylon-plan-ends-at"));
   const cancelled = localStorage.getItem("meylon-plan-cancelled") === "true";
-  state.textContent = `現在のプラン：${labels[type] || labels.free}${type === "trial" ? `（${labels[entitlement] || labels.monthly}相当）` : ""}${ends ? ` / 利用期限：${new Date(ends).toLocaleDateString("ja-JP")}` : ""}${cancelled ? " / 次回更新停止済み" : ""}`;
+  state.textContent = `現在のプラン：${labels[type] || labels.free}${type.startsWith("trial-") ? `（${labels[entitlement] || labels.monthly}の無料期間）` : ""}${ends ? ` / 利用期限：${new Date(ends).toLocaleDateString("ja-JP")}` : ""}${cancelled ? " / 次回更新停止済み" : ""}`;
 
   const selectedCardType = entitlement;
   document.querySelectorAll("[data-plan]").forEach((button) => {

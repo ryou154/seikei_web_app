@@ -1,17 +1,14 @@
-const { DEFAULT_PLAN_CATALOG, copyPlanCatalog, normalizePlanCatalog, entitlementPlanType } = require("./plan-policy");
+const { DEFAULT_PLAN_CATALOG, copyPlanCatalog, normalizePlanCatalog, effectivePlanType } = require("./plan-policy");
 
 function validAmount(value) { return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : 0; }
 
 function planKind(plan, now = Date.now()) {
   if (!plan || typeof plan !== "object") return "free";
-  const trialStartedAt = Number(plan.trialStartedAt) || 0;
-  const trialEndedAt = Number(plan.trialEndedAt) || 0;
-  if (trialStartedAt > 0 && !trialEndedAt && now < trialStartedAt + 30 * 24 * 60 * 60 * 1000 && Number(plan.endsAt || 0) > now) return "trial";
-  return entitlementPlanType(plan, now);
+  return effectivePlanType(plan, now);
 }
 
 async function getActivePlanCounts(firestore) {
-  const counts = { free: 0, trial: 0, monthly: 0, annual: 0, topup: 0 };
+  const counts = { free: 0, "trial-monthly": 0, "trial-annual": 0, trial: 0, monthly: 0, annual: 0, topup: 0 };
   let subscriptionDocs = [];
   let readUserPlans = false;
   try {

@@ -16,11 +16,10 @@
   const element = (id) => document.getElementById(id);
 
   async function request(path, options = {}) {
-    const planType = window.PlanPolicy?.currentPlanType?.() || "free";
     const response = await window.AppAuth.fetch(path, {
       ...options,
       cache: "no-store",
-      headers: { ...(options.body ? { "Content-Type": "application/json" } : {}), "X-Meylon-Plan": planType }
+      headers: { ...(options.body ? { "Content-Type": "application/json" } : {}), ...options.headers }
     });
     const data = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(data.error || "クラウド保存を利用できませんでした。");
@@ -37,7 +36,7 @@
     const prompt = document.querySelector(".plan-prompt-bubble");
     if (!prompt) return;
     let hasPaidPlan = false;
-    try { hasPaidPlan = window.PlanPolicy?.isPaidPlan?.(window.PlanPolicy.currentPlanType()) || false; } catch {}
+    try { hasPaidPlan = (window.PlanPolicy?.getPlanContext?.()?.policy?.directions?.length || 1) > 1; } catch {}
     prompt.hidden = hasPaidPlan;
   }
 
@@ -45,13 +44,14 @@
     const name = element("current-plan-name");
     const detail = element("current-plan-detail");
     if (!name || !detail) return;
-    const planType = window.PlanPolicy?.currentPlanType?.() || "free";
-    const entitlement = window.PlanPolicy?.currentEntitlementPlanType?.() || planType;
-    const labels = { free: "無料プラン", trial: "無料トライアル", monthly: "月額プラン", annual: "年額プラン" };
-    const policy = window.PlanPolicy?.getPlanPolicy?.(entitlement) || window.PlanPolicy?.getPlanPolicy?.("free");
+    const context = window.PlanPolicy?.getPlanContext?.() || {};
+    const planType = context.displayPlanType || "free";
+    const entitlement = context.entitlementPlanType || planType;
+    const labels = { free: "無料プラン", "trial-monthly": "月額トライアル", "trial-annual": "年額トライアル", monthly: "月額プラン", annual: "年額プラン" };
+    const policy = context.policy || { simulationLimit: 0, chatLimit: 0, directions: [], ads: true };
     const directionLabel = policy?.directions?.length === 1 ? "正面" : `${policy?.directions?.length || 0}方向`;
     const chatLabel = policy?.chatLimit === Infinity ? "チャット相談 無制限" : `チャット相談 ${policy?.chatLimit || 0}回`;
-    name.textContent = `${labels[planType] || labels.free}${planType === "trial" ? `（${labels[entitlement] || labels.monthly}相当）` : ""}`;
+    name.textContent = labels[planType] || labels.free;
     detail.textContent = `${directionLabel}・${policy?.simulationLimit ?? 0}回・${chatLabel}${policy?.ads ? "・広告あり" : "・広告なし"}`;
   }
 

@@ -64,7 +64,31 @@ document.body.append(accessDialog);
 accessDialog.querySelector("[data-plan-link]").addEventListener("click", () => { location.href = "/plans.html"; });
 accessDialog.querySelector("[data-home-link]").addEventListener("click", () => { location.href = "/home.html"; });
 const accessNote = document.createElement("p"); accessNote.id = "chat-access-note"; content.querySelector("section")?.insertBefore(accessNote, messages);
-function updateAccess() { const displayType = window.PlanPolicy?.currentPlanType?.() || "free"; const planType = window.PlanPolicy?.currentEntitlementPlanType?.() || displayType; const plan = window.PlanPolicy?.getPlanPolicy?.(planType); const allowed = Boolean(plan?.chatLimit); content.hidden = !allowed; if (!allowed && !accessDialog.open) accessDialog.showModal(); if (allowed && accessDialog.open) accessDialog.close(); const labels = { free: "無料プラン", monthly: "月額プラン", annual: "年額プラン" }; accessNote.textContent = allowed ? `現在のプラン：${displayType === "trial" ? `無料トライアル（${labels[planType]}相当）` : labels[planType]}` : ""; input.disabled = !allowed; imageInput.disabled = !allowed; document.querySelector("#chat-form button")?.toggleAttribute("disabled", !allowed); }
+const usageNote = document.createElement("p");
+usageNote.id = "chat-usage";
+usageNote.className = "chat-usage";
+usageNote.setAttribute("role", "status");
+usageNote.setAttribute("aria-live", "polite");
+content.querySelector("section")?.insertBefore(usageNote, messages);
+async function refreshChatUsage() {
+  if (!usageNote) return;
+  try {
+    const data = await window.PlanPolicy?.getServerUsage?.();
+    if (!data) return;
+    const used = Math.max(0, Number(data.usage?.chats) || 0);
+    const limit = data.policy?.chatLimit;
+    if (limit === "unlimited" || limit === Infinity) {
+      usageNote.textContent = "チャット相談の残り回数：無制限";
+      return;
+    }
+    const numericLimit = Number(limit);
+    if (!Number.isFinite(numericLimit)) return;
+    usageNote.textContent = `チャット相談の残り回数：${Math.max(0, numericLimit - used)}回（${used}/${numericLimit}回使用）`;
+  } catch {
+    usageNote.textContent = "チャット相談の残り回数を取得できませんでした。";
+  }
+}
+function updateAccess() { const context = window.PlanPolicy?.getPlanContext?.() || {}; const displayType = context.displayPlanType || "free"; const planType = context.entitlementPlanType || displayType; const plan = context.policy || { chatLimit: 0 }; const allowed = Boolean(plan.chatLimit); content.hidden = !allowed; if (!allowed && !accessDialog.open) accessDialog.showModal(); if (allowed && accessDialog.open) accessDialog.close(); const labels = { free: "無料プラン", "trial-monthly": "月額トライアル", "trial-annual": "年額トライアル", monthly: "月額プラン", annual: "年額プラン" }; accessNote.textContent = allowed ? `現在のプラン：${labels[displayType] || labels[planType] || labels.free}${displayType.startsWith("trial-") ? `（${labels[planType] || labels.monthly}の無料期間）` : ""}` : ""; usageNote.textContent = allowed ? usageNote.textContent : ""; input.disabled = !allowed; imageInput.disabled = !allowed; document.querySelector("#chat-form button")?.toggleAttribute("disabled", !allowed); if (allowed) void refreshChatUsage(); }
 function escapeHtml(value) { return value.replace(/[&<>"']/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[character])); }
 function formatChatText(text) { return escapeHtml(String(text).replace(/\r\n?/g, "\n").replace(/\n{2,}/g, "\n")).replace(/^#{1,6}\s*(.+)$/gm, "<strong class=\"chat-heading-line\">$1</strong>").replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>").replace(/__(.+?)__/g, "<strong>$1</strong>").replace(/^---+$/gm, "").replace(/\n/g, "<br>"); }
 function addMessage(role, text, welcome = false) { const item = document.createElement("p"); item.className = `chat-message chat-message-${role}${welcome ? " chat-message-welcome" : ""}`; item.innerHTML = formatChatText(text); messages.append(item); messages.scrollTop = messages.scrollHeight; return item; }
@@ -112,14 +136,12 @@ function showMessageFromStart(item) {
 async function sendChat(event) {
   event.preventDefault();
   const text = input.value.trim(); if (!text) return;
-  const planType = window.PlanPolicy?.currentEntitlementPlanType?.() || window.PlanPolicy?.currentPlanType?.() || "free";
-  const plan = window.PlanPolicy?.getPlanPolicy?.(planType);
-  if (!plan || !window.PlanPolicy.consumeChat(planType)) { status.textContent = plan?.chatLimit === 0 ? "チャット相談は有料プランまたは無料トライアルで利用できます。" : `今月のチャット相談回数（${plan.chatLimit}回）を使い切りました。`; return; }
   summary.hidden = true;
   const image = await readImage();
+  const operationId = globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2, 18)}`;
   conversation.push({ role: "user", text }); messages.querySelector(".chat-message-welcome")?.remove(); addMessage("user", image ? `${text}\n（顔画像を添付）` : text); messages.append(status); input.value = ""; imageInput.value = ""; status.textContent = "回答を生成しています…";
   try {
-    const response = await window.AppAuth.fetch("/api/gemini-chat", { method: "POST", headers: { "Content-Type": "application/json", "X-Meylon-Plan": planType }, body: JSON.stringify({ messages: conversation, image }) });
+    const response = await window.AppAuth.fetch("/api/gemini-chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ operationId, messages: conversation, image }) });
     const data = await response.json();
     if (!response.ok) throw new Error(data.error || "相談に失敗しました。");
     conversation.push({ role: "assistant", text: data.message });
@@ -130,6 +152,7 @@ async function sendChat(event) {
     showMessageFromStart(assistantMessage);
   }
   catch (error) { status.textContent = error.message || "相談に失敗しました。"; }
+  finally { await refreshChatUsage(); }
 }
 addMessage("assistant", "何を相談しましょうか？", true);
 document.querySelectorAll("[data-prompt]").forEach((button) => button.addEventListener("click", () => { input.value = button.dataset.prompt; input.focus(); }));
@@ -153,4 +176,4 @@ input.addEventListener("keydown", (event) => {
   event.preventDefault();
   document.getElementById("chat-form").requestSubmit();
 });
-window.addEventListener("app-authorized", updateAccess); window.addEventListener("storage", updateAccess); updateAccess();
+window.addEventListener("app-authorized", updateAccess); window.addEventListener("plan-state-changed", updateAccess); window.addEventListener("storage", updateAccess); updateAccess();

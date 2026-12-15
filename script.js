@@ -111,6 +111,7 @@ const downtimeInput = document.getElementById("downtime-select");
 const clinicPriorityInput = document.getElementById("clinic-priority");
 const priorityInput = document.getElementById("priority");
 const simulateButton = document.getElementById("simulate-button");
+const simulationUsage = document.getElementById("simulation-usage");
 const simulationStatus = document.getElementById("simulation-status");
 const simulationProgress = document.getElementById("simulation-progress");
 const simulationError = document.getElementById("simulation-error");
@@ -152,14 +153,9 @@ let privacyGeneration = 0;
 let cropperInstance = null;
 openCropButton.hidden = true;
 
-function currentPlanName() {
-  try { return localStorage.getItem("seikei-selected-plan") || "無料プラン"; } catch { return "無料プラン"; }
-}
 function isPaidPlan() {
-  const planType = window.PlanPolicy?.currentEntitlementPlanType?.() || window.PlanPolicy?.currentPlanType?.();
-  const policy = planType && window.PlanPolicy?.getPlanPolicy?.(planType);
-  if (policy) return policy.directions.length > 1;
-  return ["スタンダード", "プレミアム", "月額プラン", "年額プラン", "無料トライアル"].includes(currentPlanName());
+  const policy = window.PlanPolicy?.getPlanContext?.()?.policy;
+  return Boolean(policy?.directions?.length > 1);
 }
 function setSimulationStep(step) {
   stepIndicators.forEach((item) => item.classList.toggle("is-active", item.dataset.stepIndicator === step));
@@ -169,9 +165,29 @@ function setSimulationStatus(message) {
   if (simulationStatus) simulationStatus.textContent = message || "";
   simulationError?.classList.add("hidden");
 }
+async function refreshSimulationUsage() {
+  if (!simulationUsage) return;
+  try {
+    const data = await window.PlanPolicy?.getServerUsage?.();
+    if (!data) return;
+    const used = Math.max(0, Number(data.usage?.simulations) || 0);
+    const limit = Number(data.policy?.simulationLimit ?? data.limit);
+    const bonus = Math.max(0, Number(data.usage?.bonusSimulations) || 0);
+    if (!Number.isFinite(limit)) {
+      simulationUsage.textContent = "シミュレーションの残り回数：無制限";
+      return;
+    }
+    const includedRemaining = Math.max(0, limit - used);
+    const totalRemaining = includedRemaining + bonus;
+    simulationUsage.textContent = bonus
+      ? `シミュレーションの残り回数：${totalRemaining}回（通常${includedRemaining}回・追加${bonus}回）`
+      : `シミュレーションの残り回数：${includedRemaining}回`;
+  } catch {
+    simulationUsage.textContent = "シミュレーションの残り回数を取得できませんでした。";
+  }
+}
 function getSimulationDirections() {
-  const planType = window.PlanPolicy?.currentEntitlementPlanType?.() || window.PlanPolicy?.currentPlanType?.() || "free";
-  const configured = window.PlanPolicy?.getPlanPolicy?.(planType)?.directions;
+  const configured = window.PlanPolicy?.getPlanContext?.()?.policy?.directions;
   return Array.isArray(configured) && configured.length ? configured : ["front"];
 }
 function setSimulationProgress(completed, total = getSimulationDirections().length) {
@@ -671,8 +687,10 @@ const GUIDED_PITCH_THRESHOLD = 1;
 const scanDirectionAudio = {
   intro: new Audio("/assets/scan-audio/start.mp3"),
   front: new Audio("/assets/scan-audio/front.mp3"),
-  left: new Audio("/assets/scan-audio/left%20(2).mp3"),
-  right: new Audio("/assets/scan-audio/right%20(2).mp3"),
+  left45: new Audio("/assets/scan-audio/left45.mp3"),
+  left90: new Audio("/assets/scan-audio/left%20(2).mp3"),
+  right45: new Audio("/assets/scan-audio/right45.mp3"),
+  right90: new Audio("/assets/scan-audio/right%20(2).mp3"),
   up: new Audio("/assets/scan-audio/up%20(2).mp3"),
   down: new Audio("/assets/scan-audio/down.mp3")
 };
@@ -698,7 +716,7 @@ let scanAudioSequence = 0;
 
 function playScanDirectionAudio(stepKey) {
   const audio = scanDirectionAudio[stepKey]
-    || scanDirectionAudio[stepKey.startsWith("left") ? "left" : stepKey.startsWith("right") ? "right" : stepKey];
+    || scanDirectionAudio[stepKey.startsWith("left") ? "left45" : stepKey.startsWith("right") ? "right45" : stepKey];
   if (!audio) return;
   Object.values(scanDirectionAudio).forEach((item) => {
     if (item !== audio) {
@@ -707,7 +725,12 @@ function playScanDirectionAudio(stepKey) {
     }
   });
   audio.currentTime = 0;
-  audio.play().catch(() => {});
+  const playPromise = audio.play();
+  playPromise?.catch((error) => {
+    // Keep scanning usable when the browser blocks autoplay, but expose the
+    // reason during development instead of silently hiding every audio error.
+    if (error?.name !== "NotAllowedError") console.warn("Scan audio playback failed", error);
+  });
 }
 
 function playScanFeedbackAudio(feedbackKey, stepKey) {
@@ -738,7 +761,10 @@ function playScanFeedbackAudio(feedbackKey, stepKey) {
     retryAudio.play().catch(() => playScanDirectionAudio(stepKey));
   };
   audio.currentTime = 0;
-  audio.play().catch(() => {});
+  const playPromise = audio.play();
+  playPromise?.catch((error) => {
+    if (error?.name !== "NotAllowedError") console.warn("Scan feedback audio playback failed", error);
+  });
 }
 
 function playScanBeep() {
@@ -798,7 +824,12 @@ startCameraButton.addEventListener("click", async () => {
   }
 });
 
-captureButton.addEventListener("click", startGuidedScan);
+captureButton.addEventListener("click", () => {
+  // Re-issue the first instruction directly from the user's click so Chrome's
+  // media policy does not prevent the guidance after a permission prompt.
+  if (!guidedScan) playScanDirectionAudio("front");
+  startGuidedScan();
+});
 
 function captureCameraFrame(maxCaptureSize = 720, quality = 0.82) {
   const videoWidth = cameraPreview.videoWidth;
@@ -1183,29 +1214,22 @@ simulateButton.addEventListener("click", async () => {
   if (simulateButton.disabled) return;
   try { await window.PlanPolicy?.initialize?.(); }
   catch (error) { showSimulationError(error.message || "プランを確認できませんでした。"); return; }
-  const planType = window.PlanPolicy?.currentEntitlementPlanType?.() || window.PlanPolicy?.currentPlanType?.() || "free";
-  const plan = window.PlanPolicy?.getPlanPolicy?.(planType);
-  let usageSnapshot;
-  try { usageSnapshot = await window.PlanPolicy?.getServerUsage?.(); }
-  catch (error) { showSimulationError(error.message || "利用回数を確認できませんでした。再読み込みしてください。"); return; }
-  const usage = usageSnapshot?.usage;
-  if (plan && usageSnapshot && Number(usage?.simulations || 0) >= Number(usageSnapshot.limit || plan.simulationLimit) && !(window.PlanPolicy?.isPaidPlan?.(planType) && Number(usage?.bonusSimulations || 0) > 0)) {
-    showSimulationError(`現在のプランのシミュレーション回数（${plan.simulationLimit}回）を使い切りました。プラン変更または回数追加をご利用ください。`);
-    return;
-  }
+  const planType = window.PlanPolicy?.getPlanContext?.()?.entitlementPlanType || "free";
   simulateButton.disabled = true;
   const originalLabel = simulateButton.textContent;
   simulateButton.textContent = "シミュレーション準備中…";
   setSimulationStatus("入力内容を確認しています…");
   let operationId = null;
-  let usagePeriod = null;
   try {
     const requestValidation = window.InputGuard?.validateAestheticRequest(requestTextInput.value)
       || { ok: true, sanitized: requestTextInput.value.trim() };
     if (!requestValidation.ok) {
       throw new Error(requestValidation.message);
     }
-    const requestText = requestValidation.sanitized;
+    // Keep the original text for the user's ideal-image wording. The sanitized
+    // keyword list is only used for matching local recommendations.
+    const requestText = String(requestTextInput.value || "").replace(/[\u0000-\u001f<>]/g, " ").trim();
+    const requestKeywords = requestValidation.sanitized;
 
     if (!selectedImageData) {
       showSimulationError("顔画像を選択するか、カメラで撮影してください。");
@@ -1219,18 +1243,15 @@ simulateButton.addEventListener("click", async () => {
     }
 
     operationId = globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2, 18)}`;
-    const consumed = await window.PlanPolicy?.consumeServerSimulation?.(operationId);
-    usagePeriod = consumed?.period || null;
-    latestResult = createSimulationResult(requestText, planType);
+    latestResult = createSimulationResult(requestText, planType, requestKeywords);
+    latestResult.operationId = operationId;
     setSimulationStep("result");
     setSimulationStatus("顔画像を解析しています…");
     // Move to the result area immediately so progress is visible whether the
     // user started from above or below it.
     scrollToSimulationResult(resultPanel);
     await renderResult(latestResult);
-    if (latestResult.generationStatus === "fallback") await window.PlanPolicy?.refundServerSimulation?.(operationId, usagePeriod);
   } catch (error) {
-    if (operationId && usagePeriod) { try { await window.PlanPolicy?.refundServerSimulation?.(operationId, usagePeriod); } catch {} }
     console.error("Simulation failed", error, {
       name: error?.name,
       message: error?.message,
@@ -1239,6 +1260,7 @@ simulateButton.addEventListener("click", async () => {
     const detail = error?.message || "入力内容または通信状態を確認してください。";
     showSimulationError(`シミュレーションを開始できませんでした。${detail}`);
   } finally {
+    await refreshSimulationUsage();
     simulateButton.disabled = false;
     simulateButton.textContent = originalLabel;
   }
@@ -1253,6 +1275,9 @@ clearHistoryButton?.addEventListener("click", () => {
 });
 
 window.addEventListener("beforeunload", () => stopCamera());
+window.addEventListener("app-authorized", () => { void refreshSimulationUsage(); });
+window.addEventListener("plan-state-changed", () => { void refreshSimulationUsage(); });
+void refreshSimulationUsage();
 
 function setSelectedImage(imageData) {
   selectedImageData = imageData;
@@ -1391,10 +1416,10 @@ function readProfile() {
   };
 }
 
-function createSimulationResult(requestText) {
+function createSimulationResult(requestText, _planType, keywordText = requestText) {
   const profile = readProfile();
   const designLabels = createDesignLabels(profile);
-  const keywords = buildKeywords(requestText, profile, designLabels);
+  const keywords = buildKeywords(keywordText, profile, designLabels);
   const analysis = createAnalysisText(requestText, profile, designLabels);
   const regionalHospitals = filterHospitalsByRegion(hospitals, profile.region);
   const matchedHospitals = regionalHospitals
@@ -1611,6 +1636,7 @@ async function renderResult(result) {
     setSimulationProgress(7);
   } catch (error) {
     if (!stillCurrent()) return;
+    if ([403, 429].includes(Number(error?.status))) throw error;
     console.error(error);
     const localImage = createAfterImage(result.profile);
     result.afterImage = localImage;
@@ -1999,11 +2025,9 @@ async function createGeminiAfterImage(result, sourceImage = selectedImageData, v
   }))).filter(Boolean);
   const response = await window.AppAuth.fetch("/api/gemini-edit", {
     method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "x-meylon-plan": window.PlanPolicy?.currentEntitlementPlanType?.() || window.PlanPolicy?.currentPlanType?.() || "free"
-    },
+    headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
+      operationId: result.operationId,
       image: preparedImage.data,
       scanReferences,
       aspectRatio: preparedImage.aspectRatio,
@@ -2018,7 +2042,9 @@ async function createGeminiAfterImage(result, sourceImage = selectedImageData, v
   const data = await response.json();
 
   if (!response.ok) {
-    throw new Error(data.detail || data.error || "Gemini生成に失敗しました。");
+    const error = new Error(data.detail || data.error || "Gemini生成に失敗しました。");
+    error.status = response.status;
+    throw error;
   }
 
   if (typeof data.image !== "string" || !data.image.startsWith("data:image/")) {

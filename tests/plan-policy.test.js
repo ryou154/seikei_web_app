@@ -13,6 +13,8 @@ test("free and paid-tier entitlements share the expected direction and chat poli
   assert.deepEqual(policy.getPlanPolicy("free").directions, ["front"]);
   assert.equal(policy.canUseChat("free"), false);
   assert.equal(policy.isPaidPlan("trial"), true);
+  assert.deepEqual(policy.getPlanPolicy("trial-monthly"), policy.getPlanPolicy("monthly"));
+  assert.deepEqual(policy.getPlanPolicy("trial-annual"), policy.getPlanPolicy("annual"));
   assert.equal(policy.getPlanPolicy("trial").directions.length, 7);
   assert.equal(policy.getPlanPolicy("monthly").simulationLimit, 30);
   assert.equal(policy.getPlanPolicy("annual").simulationLimit, 365);
@@ -23,53 +25,64 @@ test("free and paid-tier entitlements share the expected direction and chat poli
   }
 });
 
+test("plan context separates the displayed trial from its paid entitlement", () => {
+  const now = Date.UTC(2026, 0, 1);
+  const catalog = policy.copyPlanCatalog(policy.DEFAULT_PLAN_CATALOG);
+  const context = policy.resolvePlanContext({
+    planType: "annual",
+    trialPlanType: "annual",
+    startedAt: now,
+    endsAt: now + 365 * 24 * 60 * 60 * 1000,
+    trialStartedAt: now
+  }, { catalog, now });
+  assert.equal(context.displayPlanType, "trial-annual");
+  assert.equal(context.entitlementPlanType, "annual");
+  assert.equal(context.policy.simulationLimit, catalog.annual.simulations);
+  assert.equal(context.policy.chatLimit, Infinity);
+  assert.equal(context.policy.directions.length, 7);
+});
+
 test("shared plan evaluator treats active trial, cancellation and expiration consistently", () => {
   const now = Date.UTC(2026, 0, 1);
   const day = 24 * 60 * 60 * 1000;
   const trial = { planType: "monthly", startedAt: now, endsAt: now + 60 * day, trialStartedAt: now };
-  assert.equal(policy.effectivePlanType(trial, now + 29 * day), "trial");
+  assert.equal(policy.effectivePlanType(trial, now + 29 * day), "trial-monthly");
+  assert.equal(policy.effectivePlanType({ ...trial, trialPlanType: "annual" }, now + 29 * day), "trial-annual");
   assert.equal(policy.effectivePlanType({ ...trial, cancelled: true }, now + 31 * day), "monthly");
   assert.equal(policy.effectivePlanType({ ...trial, cancelled: true, endsAt: now + 30 * day }, now + 30 * day), "free");
   assert.equal(policy.effectivePlanType({ ...trial, endsAt: now + 30 * day }, now + 30 * day), "free");
   assert.equal(policy.effectivePlanType({ ...trial, planType: "free", trialEndedAt: now + 2 * day }, now + 3 * day), "free");
 });
 
-test("bonus simulations remain available after the included allowance is exhausted", () => {
-  const type = "monthly";
-  storage.set(policy.usageKey(type), JSON.stringify({ simulations: 30, chats: 0, bonusSimulations: 2 }));
-  assert.equal(policy.canConsumeSimulation(type), true);
-  assert.equal(policy.consumeSimulation(type), true);
-  assert.deepEqual(policy.getUsage(type), { simulations: 30, chats: 0, bonusSimulations: 1 });
-  assert.equal(policy.consumeSimulation(type), true);
-  assert.equal(policy.consumeSimulation(type), false);
+test("account switching replaces the shared server plan context", async () => {
+  storage.clear();
+  policy.reset();
+  const trialPlan = { planType: "annual", trialPlanType: "annual", trialStartedAt: Date.now(), endsAt: Date.now() + 86400000 };
+  const trialContext = { plan: trialPlan, displayPlanType: "trial-annual", effectivePlanType: "trial-annual", entitlementPlanType: "annual", policy: { simulationLimit: 365, chatLimit: "unlimited", historyLimit: 50, directions: ["front", "left45", "right45", "left90", "right90", "up", "down"], ads: false } };
+  global.window = { AppAuth: { uid: "alice", fetch: async (path) => ({ ok: true, json: async () => path === "/api/account/plan" ? trialContext : {} }) } };
+  await policy.initialize();
+  assert.equal(policy.getPlanContext().displayPlanType, "trial-annual");
+  assert.equal(policy.getPlanContext().policy.chatLimit, Infinity);
+
+  const freeContext = { plan: { planType: "free" }, displayPlanType: "free", effectivePlanType: "free", entitlementPlanType: "free", policy: { simulationLimit: 10, chatLimit: 0, historyLimit: 10, directions: ["front"], ads: true } };
+  global.window.AppAuth = { uid: "bob", fetch: async (path) => ({ ok: true, json: async () => path === "/api/account/plan" ? freeContext : {} }) };
+  await policy.initialize();
+  assert.equal(policy.getPlanContext().displayPlanType, "free");
+  assert.deepEqual(policy.getPlanContext().policy.directions, ["front"]);
+  assert.equal(policy.getPlanContext().policy.chatLimit, 0);
+  policy.reset();
+  delete global.window;
 });
 
-test("trial add-on simulations can be used after the trial allowance is exhausted", () => {
-  const type = "trial";
-  storage.set(policy.usageKey(type), JSON.stringify({ simulations: 10, chats: 0, bonusSimulations: 0 }));
-  assert.equal(policy.addBonusSimulations(15, type), 15);
-  assert.equal(policy.canConsumeSimulation(type), true);
-  assert.equal(policy.consumeSimulation(type), true);
-  assert.deepEqual(policy.getUsage(type), { simulations: 10, chats: 0, bonusSimulations: 14 });
-});
-
-test("legacy top-ups survive switching from trial to monthly and remain paid-only", () => {
-  storage.set("meylon-plan-bonus:anonymous", "0");
-  storage.set(policy.usageKey("trial"), JSON.stringify({ simulations: 10, chats: 0, bonusSimulations: 2 }));
-  storage.set(policy.usageKey("monthly"), JSON.stringify({ simulations: 30, chats: 0, bonusSimulations: 0 }));
-
-  assert.equal(policy.getUsage("trial").bonusSimulations, 2);
-  assert.equal(policy.canConsumeSimulation("monthly"), true);
-  assert.equal(policy.consumeSimulation("monthly"), true);
-  assert.equal(policy.getUsage("monthly").bonusSimulations, 1);
-
-  storage.set(policy.usageKey("free"), JSON.stringify({ simulations: 10, chats: 0, bonusSimulations: 0 }));
-  assert.equal(policy.canConsumeSimulation("free"), false);
-});
-
-test("annual allowance uses the subscription anniversary rather than calendar year", () => {
-  storage.set("meylon-plan-started-at", String(new Date(2026, 5, 14).getTime()));
-  assert.match(policy.usageKey("annual"), /^meylon-plan-usage:annual:2026-06-14:/);
+test("client exposes only server-owned usage operations", () => {
+  assert.equal(policy.usageKey, undefined);
+  assert.equal(policy.getUsage, undefined);
+  assert.equal(policy.canConsumeSimulation, undefined);
+  assert.equal(policy.consumeSimulation, undefined);
+  assert.equal(policy.consumeChat, undefined);
+  assert.equal(policy.addBonusSimulations, undefined);
+  assert.equal(policy.migrateServerTopups, undefined);
+  assert.equal(typeof policy.getServerUsage, "function");
 });
 
 test("older plan labels retain their monthly and annual access", () => {
@@ -85,7 +98,7 @@ test("older plan labels retain their monthly and annual access", () => {
 test("legacy free-trial labels migrate to the seven-direction trial policy", () => {
   storage.set("seikei-selected-plan", "無料トライアル");
   storage.set("meylon-trial-started-at", String(Date.now() - 1000));
-  assert.equal(policy.currentPlanType(), "trial");
+  assert.equal(policy.currentPlanType(), "trial-monthly");
   assert.equal(policy.isPaidPlan(policy.currentPlanType()), true);
   assert.equal(policy.getPlanPolicy(policy.currentPlanType()).directions.length, 7);
 });

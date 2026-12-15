@@ -43,6 +43,15 @@ test('image, conditions, back and simulation execution remain connected',async()
  assert.equal(app.node('indicator-result').classList.contains('is-active'),true);
  assert.equal(app.node('simulate-button').disabled,false);
 });
+test('analysis comment keeps the full ideal-image text instead of the sanitized keyword list',()=>{
+ const app=setup();
+ const ideal='坂口健太郎みたいな塩顔になりたいです';
+ const profile={gender:'male',clinicPriority:'match',priority:'natural',detailFreeText:''};
+ const labels={style:'ナチュラル',eye:'自然な目元',nose:'自然な鼻',face:'自然な輪郭',mouth:'自然な口元',forehead:'自然なおでこ'};
+ const result=vm.runInContext(`createAnalysisText(${JSON.stringify(ideal)},${JSON.stringify(profile)},${JSON.stringify(labels)})`,app.context);
+ assert.match(result, new RegExp(`入力内容「${ideal}」`));
+ assert.doesNotMatch(result,/入力内容「口」/);
+});
 test('locking the app returns the wizard to capture and clears the selected image',()=>{
  const app=setup();vm.runInContext('selectedImageData="test-image";',app.context);
  app.node('to-conditions-button').listeners.click();app.events['app-locked']();

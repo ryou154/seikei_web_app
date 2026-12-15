@@ -71,7 +71,7 @@ test("active plan counts are derived from user plan records and missing users ar
     collectionGroup() { return { get: async () => ({ docs: planDocs }) }; },
     collection(name) { return { get: async () => ({ docs: name === "users" ? [{}, {}, {}, {}] : [] }) }; }
   };
-  assert.deepEqual(await getActivePlanCounts(firestore), { free: 2, trial: 1, monthly: 1, annual: 0, topup: 0 });
+  assert.deepEqual(await getActivePlanCounts(firestore), { free: 2, "trial-monthly": 1, "trial-annual": 0, trial: 0, monthly: 1, annual: 0, topup: 0 });
 });
 
 test("admin plan API rejects the same invalid values as the shared validator", async () => {

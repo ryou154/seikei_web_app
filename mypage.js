@@ -3,8 +3,8 @@ const content = document.getElementById("app-content");
 const byId = (id) => document.getElementById(id);
 let busy = false;
 let profileEditing = false;
-function renderPlanStatus() { const type = window.PlanPolicy?.currentPlanType?.() || "free"; const labels = { free: "無料プラン", trial: "無料トライアル", monthly: "月額プラン", annual: "年額プラン" }; const plan = window.PlanPolicy?.getSubscription?.() || {}; const ends = Number(plan.endsAt) || 0; const cancelled = Boolean(plan.cancelled); byId("mypage-plan-name").textContent = labels[type]; byId("mypage-plan-ends").textContent = ends ? new Date(ends).toLocaleDateString("ja-JP") : "期限なし"; byId("mypage-plan-status").textContent = cancelled ? "次回更新停止済み" : "利用中"; byId("mypage-plan-cancel").disabled = type === "free" || cancelled; if (byId("mypage-plan-add")) byId("mypage-plan-add").disabled = type === "free"; }
-async function renderPlanUsage() { try { let data = await window.PlanPolicy?.getServerUsage?.(); if (!data) return; if (window.PlanPolicy.isPaidPlan(data.planType)) { await window.PlanPolicy.migrateServerTopups(); data = await window.PlanPolicy.getServerUsage(); } byId("mypage-plan-usage").textContent = `利用数：${data.usage.simulations || 0}/${data.limit}回 / 追加残数：${data.usage.bonusSimulations || 0}回`; } catch { byId("mypage-plan-usage").textContent = "利用状況を確認できませんでした。再読み込みしてください。"; } }
+function renderPlanStatus() { const context = window.PlanPolicy?.getPlanContext?.() || {}; const type = context.displayPlanType || "free"; const labels = { free: "無料プラン", "trial-monthly": "月額トライアル", "trial-annual": "年額トライアル", monthly: "月額プラン", annual: "年額プラン" }; const plan = window.PlanPolicy?.getSubscription?.() || {}; const ends = Number(plan.endsAt) || 0; const cancelled = Boolean(plan.cancelled); byId("mypage-plan-name").textContent = labels[type] || labels.free; byId("mypage-plan-ends").textContent = ends ? new Date(ends).toLocaleDateString("ja-JP") : "期限なし"; byId("mypage-plan-status").textContent = cancelled ? "次回更新停止済み" : "利用中"; byId("mypage-plan-cancel").disabled = type === "free" || cancelled; if (byId("mypage-plan-add")) byId("mypage-plan-add").disabled = type === "free"; }
+async function renderPlanUsage() { try { const data = await window.PlanPolicy?.getServerUsage?.(); if (!data) return; byId("mypage-plan-usage").textContent = `利用数：${data.usage.simulations || 0}/${data.limit}回 / 追加残数：${data.usage.bonusSimulations || 0}回`; } catch { byId("mypage-plan-usage").textContent = "利用状況を確認できませんでした。再読み込みしてください。"; } }
 
 function setStatus(id, message, isError = false) {
   const target = byId(id);
@@ -148,12 +148,11 @@ async function showUser(user) {
       addButton.disabled = true;
       try {
         await window.PlanPolicy.initialize();
-        const type = window.PlanPolicy.currentPlanType();
-        if (type === "free") {
+        const context = window.PlanPolicy.getPlanContext?.() || {};
+        if ((context.policy?.directions?.length || 1) <= 1) {
           message.textContent = "追加シミュレーションは有料プランで利用できます。";
           return;
         }
-        await window.PlanPolicy.migrateServerTopups();
         const result = await window.PlanPolicy.addServerBonusSimulations();
         await renderPlanUsage();
         message.textContent = `決済前テストとして15回付与しました。追加残数：${result.bonusSimulations}回`;

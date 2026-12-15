@@ -47,6 +47,8 @@
 .chat-heading h1 { font-size: 25px; }
 .chat-ai-badge { min-width: 138px; }
 .chat-safety, #chat-access-note { margin: 12px 0; font-size: 12px; }
+.chat-usage { order: 2; margin: 4px 0 12px; color: var(--muted); font-size: 12px; }
+.chat-usage:empty { display: none; }
 .chat-messages { min-height: 330px; max-height: none; overflow: visible; padding: 24px 0; border: 0; border-radius: 0; background: transparent; }
 .chat-messages { align-content: start; }
 .chat-messages:has(.chat-message-welcome) { display: flex; flex-direction: column; justify-content: center; }
