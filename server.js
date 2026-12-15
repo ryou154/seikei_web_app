@@ -303,12 +303,15 @@ async function handleGeminiEdit(request, response, auth) {
     policy.simulationLimit,
     planContext.entitlementPlanType,
     operationId,
-    policy.directions.length > 1
+    policy.directions.length > 1,
+    viewDirection
   );
   if (!reservation.ok) {
+    if (reservation.missingFront) return sendJson(response, 409, { error: "先に正面の画像を生成してください。" });
     sendJson(response, 429, { error: "今月のシミュレーション回数を使い切りました。", usage: reservation.usage });
     return;
   }
+  if (reservation.duplicate) return sendJson(response, 409, { error: "この操作は処理済みです。新しい操作として再実行してください。" });
   const ownsReservation = !reservation.duplicate;
   let generationSucceeded = false;
   const attempts = [
@@ -329,6 +332,9 @@ async function handleGeminiEdit(request, response, auth) {
       });
 
       if (result.ok) {
+        if (!await accountDatabase.finishSimulationDirection(auth.uid, period, operationId, viewDirection, true)) {
+          throw new Error("画像生成の操作状態を確認できませんでした。");
+        }
         generationSucceeded = true;
         sendJson(response, 200, {
           image: `data:${result.image.mime_type || "image/png"};base64,${result.image.data}`,
@@ -350,7 +356,8 @@ async function handleGeminiEdit(request, response, auth) {
   } finally {
     if (ownsReservation && !generationSucceeded) {
       try {
-        await accountDatabase.refundSimulation(auth.uid, period, operationId);
+        if (reservation.directionOnly) await accountDatabase.finishSimulationDirection(auth.uid, period, operationId, viewDirection, false);
+        else await accountDatabase.refundSimulation(auth.uid, period, operationId);
       } catch (error) {
         console.error("Simulation usage refund failed", { uid: auth.uid, operationId, error: error?.message });
       }
@@ -390,6 +397,7 @@ async function handleGeminiChat(request, response, auth) {
   const period = usagePeriod(planType, planContext.plan);
   const reservation = await accountDatabase.consumeChat(auth.uid, period, policy.chatLimit, operationId);
   if (!reservation.ok) return sendJson(response, 429, { error: `今月のチャット相談回数（${policy.chatLimit === Infinity ? "無制限" : policy.chatLimit + "回"}）を使い切りました。`, usage: reservation.usage });
+  if (reservation.duplicate) return sendJson(response, 409, { error: "この操作は処理済みです。新しい操作として再実行してください。" });
   const ownsReservation = !reservation.duplicate;
   let generationSucceeded = false;
   const prompt = [

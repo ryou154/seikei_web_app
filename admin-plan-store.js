@@ -94,6 +94,11 @@ function createPlanAdminHandler({ firestore, authenticate }) {
 
       const counts = await getActivePlanCounts(firestore);
       const snapshot = await firestore.collection("subscriptions").get();
+      let currentPlans = [];
+      if (typeof firestore.collectionGroup === "function") {
+        const current = await firestore.collectionGroup("private").get();
+        currentPlans = current.docs.filter(doc => /^users\/[^/]+\/private\/subscription$/.test(doc.ref?.path || "") && doc.data()?.plan);
+      }
       const yearCounts = { free: 0, trial: 0, monthly: 0, annual: 0 };
       const monthlyData = new Map();
       let hasUndatedContracts = false;
@@ -125,7 +130,7 @@ function createPlanAdminHandler({ firestore, authenticate }) {
           continue;
         }
         const row = monthlyData.get(month) || emptyMonth(month);
-        if (Object.hasOwn(yearCounts, item.planType)) {
+        if (!currentPlans.length && Object.hasOwn(yearCounts, item.planType)) {
           row.contracts += 1;
           if (month.startsWith(String(year))) yearCounts[item.planType] += 1;
         } else if (item.planType === "topup") {
@@ -138,6 +143,19 @@ function createPlanAdminHandler({ firestore, authenticate }) {
           if (item.planType === "topup") row.topupRevenue += amount;
         }
         row.revenue = row.monthlyRevenue + row.annualRevenue + row.topupRevenue;
+        monthlyData.set(month, row);
+      }
+
+      // Current subscriptions record selections, not payments. Count their starts
+      // separately; only payment records above may contribute revenue.
+      for (const doc of currentPlans) {
+        const plan = doc.data().plan;
+        const month = monthFrom(plan);
+        if (!month) { hasUndatedContracts = true; continue; }
+        if (!Object.hasOwn(yearCounts, plan.planType)) continue;
+        const row = monthlyData.get(month) || emptyMonth(month);
+        row.contracts += 1;
+        if (month.startsWith(String(year))) yearCounts[plan.planType] += 1;
         monthlyData.set(month, row);
       }
 

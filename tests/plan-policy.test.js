@@ -47,11 +47,19 @@ test("shared plan evaluator treats active trial, cancellation and expiration con
   const day = 24 * 60 * 60 * 1000;
   const trial = { planType: "monthly", startedAt: now, endsAt: now + 60 * day, trialStartedAt: now };
   assert.equal(policy.effectivePlanType(trial, now + 29 * day), "trial-monthly");
-  assert.equal(policy.effectivePlanType({ ...trial, trialPlanType: "annual" }, now + 29 * day), "trial-annual");
+  assert.equal(policy.effectivePlanType({ ...trial, planType: "annual", trialPlanType: "monthly" }, now + 29 * day), "trial-annual");
   assert.equal(policy.effectivePlanType({ ...trial, cancelled: true }, now + 31 * day), "monthly");
   assert.equal(policy.effectivePlanType({ ...trial, cancelled: true, endsAt: now + 30 * day }, now + 30 * day), "free");
   assert.equal(policy.effectivePlanType({ ...trial, endsAt: now + 30 * day }, now + 30 * day), "free");
   assert.equal(policy.effectivePlanType({ ...trial, planType: "free", trialEndedAt: now + 2 * day }, now + 3 * day), "free");
+});
+
+test("current selection overrides stale trial plan data without granting free accounts paid access", () => {
+  const now = Date.UTC(2026, 0, 1);
+  const plan = { planType: "annual", trialPlanType: "monthly", trialStartedAt: now, endsAt: now + 365 * 86400000 };
+  assert.equal(policy.entitlementPlanType(plan, now + 86400000), "annual");
+  assert.equal(policy.entitlementPlanType(plan, now + 31 * 86400000), "annual");
+  assert.equal(policy.entitlementPlanType({ ...plan, planType: "free", trialEndedAt: now }, now + 86400000), "free");
 });
 
 test("account switching replaces the shared server plan context", async () => {

@@ -99,7 +99,7 @@ function normalizePlan(input, previous = null, now = Date.now()) {
   const keepCurrentTerm = samePlan && Number(previous?.endsAt) > now;
   return {
     planType,
-    trialPlanType: previous?.trialPlanType || planType,
+    trialPlanType: planType,
     startedAt: keepCurrentTerm ? previous.startedAt : now,
     endsAt: keepCurrentTerm ? previous.endsAt : now + (planType === "annual" ? 365 : 30) * 24 * 60 * 60 * 1000,
     trialStartedAt: previous?.trialStartedAt || now,
@@ -202,30 +202,60 @@ function createStore(db, { getPolicy = getPlanPolicy } = {}) {
       await ref(uid, "subscription").set({ schemaVersion: 1, plan });
       return plan;
     },
+    async deletePlanAndUsage(uid) {
+      const batch = db.batch();
+      batch.delete(ref(uid, "subscription"));
+      batch.delete(ref(uid, "usage"));
+      await batch.commit();
+    },
     async usage(uid, period) {
       const record = (await ref(uid, "usage").get()).data() || {};
       return { ...(record.periods?.[period] || {}), bonusSimulations: Number(record.bonusSimulations) || 0 };
     },
-    async consumeSimulation(uid, period, limit, planType, operationId, allowBonus = null) {
+    async consumeSimulation(uid, period, limit, planType, operationId, allowBonus = null, direction = null) {
       const target = ref(uid, "usage");
       return db.runTransaction(async (tx) => {
         const record = (await tx.get(target)).data() || {};
         const periods = record.periods || {};
         const current = periods[period] || { simulations: 0, chats: 0 };
         const operations = current.operations || {};
-        if (operations[operationId]) return { ok: true, duplicate: true, usage: { ...current, bonusSimulations: Number(record.bonusSimulations) || 0 } };
+        if (operations[operationId]) {
+          const operation = operations[operationId];
+          if (direction && direction !== "front" && operation.directions?.front === "complete" && !operation.directions[direction]) {
+            const next = { ...current, operations: { ...operations, [operationId]: { ...operation, directions: { ...operation.directions, [direction]: "pending" } } } };
+            tx.set(target, { ...record, periods: { ...periods, [period]: next } });
+            return { ok: true, directionOnly: true };
+          }
+          return { ok: true, duplicate: true, usage: { ...current, bonusSimulations: Number(record.bonusSimulations) || 0 } };
+        }
+        if (direction && direction !== "front") return { ok: false, missingFront: true };
         let bonusSimulations = Number(record.bonusSimulations) || 0;
         let simulations = Number(current.simulations) || 0;
         let consumedBonus = false;
         if (simulations < limit) simulations += 1;
         else if ((allowBonus === null ? (await getPolicy(planType)).directions.length > 1 : allowBonus) && bonusSimulations > 0) { bonusSimulations -= 1; consumedBonus = true; }
         else return { ok: false, usage: { ...current, bonusSimulations } };
-        const nextOperations = { ...operations, [operationId]: { consumedBonus, at: Date.now() } };
+        const nextOperations = { ...operations, [operationId]: { consumedBonus, at: Date.now(), ...(direction ? { directions: { front: "pending" } } : {}) } };
         for (const oldId of Object.keys(nextOperations).slice(0, Math.max(0, Object.keys(nextOperations).length - 100))) delete nextOperations[oldId];
         const next = { ...current, simulations, operations: nextOperations };
         periods[period] = next;
         tx.set(target, { ...record, schemaVersion: 1, periods, bonusSimulations });
         return { ok: true, usage: { ...next, bonusSimulations } };
+      });
+    },
+    async finishSimulationDirection(uid, period, operationId, direction, success) {
+      const target = ref(uid, "usage");
+      return db.runTransaction(async (tx) => {
+        const record = (await tx.get(target)).data() || {};
+        const current = record.periods?.[period];
+        const operation = current?.operations?.[operationId];
+        if (operation?.directions?.[direction] !== "pending") return false;
+        const directions = { ...operation.directions };
+        if (success) directions[direction] = "complete";
+        else delete directions[direction];
+        const next = { ...current, operations: { ...current.operations, [operationId]: { ...operation, directions } } };
+        tx.set(target, { ...record, periods: { ...record.periods, [period]: next } });
+        return true;
       });
     },
     async refundSimulation(uid, period, operationId) {

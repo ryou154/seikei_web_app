@@ -171,12 +171,12 @@ test("trial transitions, cancellation, expiration and re-selection use one share
 
   const changed = normalizePlan({ planType: "annual" }, first, start + 10 * day);
   assert.equal(changed.trialStartedAt, start);
-  assert.equal(effectivePlanType(changed, start + 29 * day), "trial-monthly");
+  assert.equal(effectivePlanType(changed, start + 29 * day), "trial-annual");
   assert.equal(effectivePlanType(changed, start + 30 * day), "annual");
 
   const cancelledDuringTrial = normalizePlan({ cancel: true }, changed, start + 20 * day);
   assert.equal(cancelledDuringTrial.endsAt, start + 30 * day);
-  assert.equal(effectivePlanType(cancelledDuringTrial, start + 29 * day), "trial-monthly");
+  assert.equal(effectivePlanType(cancelledDuringTrial, start + 29 * day), "trial-annual");
   assert.equal(effectivePlanType(cancelledDuringTrial, start + 30 * day), "free");
 
   const cancelled = normalizePlan({ cancel: true }, changed, start + 31 * day);

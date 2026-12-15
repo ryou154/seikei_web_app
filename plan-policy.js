@@ -67,9 +67,9 @@ function isPaidPlan(planType = currentEntitlementPlanType()) { return getPlanPol
 function canUseChat(planType, used = 0) { const limit = getPlanPolicy(planType).chatLimit; return limit === Infinity || used < limit; }
 function canGenerateDirection(planType, direction) { return getPlanPolicy(planType).directions.includes(direction); }
 function trialDisplayType(plan) {
-  const trialPlanType = ["monthly", "annual"].includes(plan?.trialPlanType)
-    ? plan.trialPlanType
-    : ["monthly", "annual"].includes(plan?.planType) ? plan.planType : "monthly";
+  const trialPlanType = ["monthly", "annual"].includes(plan?.planType)
+    ? plan.planType
+    : ["monthly", "annual"].includes(plan?.trialPlanType) ? plan.trialPlanType : "monthly";
   return `trial-${trialPlanType}`;
 }
 function effectivePlanType(plan, now = Date.now()) {
@@ -79,10 +79,10 @@ function effectivePlanType(plan, now = Date.now()) {
   return ["monthly", "annual"].includes(plan.planType) ? plan.planType : "free";
 }
 function entitlementPlanType(plan, now = Date.now()) {
-  if (!plan) return "free";
-  if (Number(plan.endsAt) > 0 && now >= Number(plan.endsAt)) return "free";
-  const base = ["monthly", "annual"].includes(plan.trialPlanType) ? plan.trialPlanType : plan.planType;
-  return ["monthly", "annual"].includes(base) ? base : "free";
+  const effective = effectivePlanType(plan, now);
+  if (effective === "trial-monthly") return "monthly";
+  if (effective === "trial-annual") return "annual";
+  return effective;
 }
 let subscription = null;
 let initializedUid = null;
