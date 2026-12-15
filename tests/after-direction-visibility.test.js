@@ -19,8 +19,17 @@ test('After direction controls are removed for free plans and retained for paid 
     };
     const context = vm.createContext({ isPaidPlan: () => policy.isPaidPlan(tier), getSimulationDirections: () => policy.getPlanPolicy(tier).directions });
     vm.runInContext(source.slice(start, end), context);
-    context.renderDirectionalAfterViewer(container, 'test-image', {});
+    context.renderDirectionalAfterViewer(container, 'test-image', {
+      faceAnalysis: { scan: { completed: tier !== 'free', views: {} } }
+    });
     assert.equal(removed, tier === 'free', tier);
     if (tier === 'free') assert.match(status.textContent, /正面/);
   }
+});
+
+test('selected photos are front-only even for paid plans', () => {
+  const source = fs.readFileSync(require.resolve('../script.js'), 'utf8');
+  assert.match(source, /const hasGuidedScan = result\.faceAnalysis\?\.scan\?\.completed === true/);
+  assert.match(source, /new Set\(hasGuidedScan \? getSimulationDirections\(\) : \["front"\]\)/);
+  assert.match(source, /if \(hasGuidedScan\) \{[\s\S]*generateDirectionalAfterImages/);
 });

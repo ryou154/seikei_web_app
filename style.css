@@ -2070,13 +2070,41 @@ body[data-auth-page="register"] .auth-buttons { align-items: center; }
 .directional-after-controls .direction-down:hover::before,
 .directional-after-controls .direction-down.is-active::before { background: #8fc4d7; }
 
-/* Keep the image and direction controls inside an expanding comparison frame. */
-.comparison .after-preview:has(.directional-after-viewer),
-.comparison .image-placeholder:has(.directional-before-viewer) {
+/* Keep a selected-photo result inside the same stable comparison frame as its
+   Before image. Scanned results keep their expanding frame because their
+   direction selector is intentionally shown below the image on mobile. */
+.comparison .after-preview:has(.directional-after-viewer.front-only-result),
+.comparison .image-placeholder:has(.directional-before-viewer.front-only-result) {
   display: block;
   height: auto;
-  aspect-ratio: auto;
-  overflow: visible;
+  aspect-ratio: var(--comparison-aspect-ratio, 4 / 3);
+  overflow: hidden;
+}
+.comparison .directional-after-viewer.front-only-result,
+.comparison .directional-after-viewer.front-only-result .directional-after-stage {
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+}
+.comparison .directional-after-viewer.front-only-result .directional-after-stage {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) auto;
+  align-items: center;
+}
+.comparison .directional-after-viewer.front-only-result > .directional-after-stage > img {
+  display: block;
+  grid-row: 1;
+  width: 100%;
+  height: 100%;
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+.comparison .directional-after-viewer.front-only-result .directional-after-status {
+  grid-row: 2;
+  padding: 6px 8px;
 }
 .comparison .directional-after-viewer { width: 100%; min-width: 0; }
 .comparison .directional-after-stage > img {

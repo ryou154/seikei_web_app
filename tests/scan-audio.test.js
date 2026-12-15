@@ -6,6 +6,14 @@ const path = require("node:path");
 const root = path.resolve(__dirname, "..");
 const script = fs.readFileSync(path.join(root, "script.js"), "utf8");
 const server = fs.readFileSync(path.join(root, "server.js"), "utf8");
+const app = fs.readFileSync(path.join(root, "app.html"), "utf8");
+
+test("face scan waits for the camera preview and remains user-triggered", () => {
+  assert.match(app, /id="camera-preview"[^>]*autoplay[^>]*muted[^>]*playsinline/);
+  assert.match(script, /async function waitForCameraPreview/);
+  assert.match(script, /const previewReady = await waitForCameraPreview\(\)/);
+  assert.match(script, /void startGuidedScan\(\)/);
+});
 
 test("guided scan uses dedicated 45-degree audio files", () => {
   assert.match(script, /left45: new Audio\("\/assets\/scan-audio\/left45\.mp3"\)/);

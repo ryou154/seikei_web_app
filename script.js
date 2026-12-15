@@ -850,6 +850,22 @@ function playScanBeep() {
   }
 }
 
+async function waitForCameraPreview(timeout = 2500) {
+  if (!cameraPreview) return false;
+  cameraPreview.muted = true;
+  cameraPreview.setAttribute("muted", "");
+  cameraPreview.playsInline = true;
+  try { await cameraPreview.play(); } catch (error) {
+    if (error?.name !== "NotAllowedError") console.warn("Camera preview playback failed", error);
+  }
+  const startedAt = performance.now();
+  while (performance.now() - startedAt < timeout) {
+    if (cameraPreview.videoWidth > 0 && cameraPreview.videoHeight > 0 && cameraPreview.readyState >= 2) return true;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  return cameraPreview.videoWidth > 0 && cameraPreview.videoHeight > 0;
+}
+
 startCameraButton.addEventListener("click", async () => {
   const cameraGeneration = privacyGeneration;
   void unlockScanAudio("intro");
@@ -881,6 +897,7 @@ startCameraButton.addEventListener("click", async () => {
     cameraStream = stream;
     cameraPreview.srcObject = cameraStream;
     syncCameraPreviewFlip();
+    const previewReady = await waitForCameraPreview();
     cameraScreen.classList.remove("hidden");
     document.body.classList.add("camera-open");
     resetGuidedScan();
@@ -889,7 +906,9 @@ startCameraButton.addEventListener("click", async () => {
     stopCameraButton.disabled = false;
     startCameraButton.disabled = true;
     captureButton.textContent = "顔スキャンを開始";
-    cameraMessage.textContent = "専用画面で写真を撮影してください。";
+    cameraMessage.textContent = previewReady
+      ? "専用画面で写真を撮影してください。"
+      : "カメラ映像を準備中です。表示されるまで少しお待ちください。";
   } catch (error) {
     const cameraErrorMessage = {
       NotAllowedError: "カメラの使用が拒否されています。Safariのサイト設定でカメラを許可してください。",
@@ -902,10 +921,11 @@ startCameraButton.addEventListener("click", async () => {
 });
 
 captureButton.addEventListener("click", () => {
+  if (!cameraStream || captureButton.disabled) return;
   // Re-issue the first instruction directly from the user's click so Chrome's
   // media policy does not prevent the guidance after a permission prompt.
   if (!guidedScan) void unlockScanAudio("front");
-  startGuidedScan();
+  void startGuidedScan();
 });
 
 scanAudioEnableButton?.addEventListener("click", async () => {
@@ -976,8 +996,18 @@ function resetGuidedScan() {
   });
 }
 
-function startGuidedScan() {
+async function startGuidedScan() {
   if (!cameraStream || guidedScan) return;
+  if (!cameraPreview.videoWidth || !cameraPreview.videoHeight) {
+    cameraScanStatus.textContent = "カメラ映像を準備中です。少しお待ちください。";
+    await waitForCameraPreview();
+    if (!cameraStream || !cameraPreview.videoWidth || !cameraPreview.videoHeight) {
+      captureButton.disabled = false;
+      captureButton.textContent = "顔スキャンを再試行";
+      cameraScanStatus.textContent = "カメラ映像を取得できませんでした。カメラの許可を確認して再試行してください。";
+      return;
+    }
+  }
   if (!window.FaceBalanceAnalyzer) {
     cameraScanStatus.textContent = "顔解析を読み込めません。通常撮影を使用してください。";
     captureButton.disabled = false;
@@ -1703,9 +1733,14 @@ async function renderResult(result) {
   beforeImage.innerHTML = `<img src="${selectedImageData}" alt="シミュレーション前の画像">`;
   afterImage.innerHTML = '<div class="loading-state">After画像を生成しています...<span class="after-generation-progress" role="status" aria-live="polite"></span></div>';
   result.faceAnalysis = await analyzeSelectedFace();
+  const hasGuidedScan = result.faceAnalysis?.scan?.completed === true;
   const inputValidation = window.InputGuard?.validateFaceInput(result.faceAnalysis);
   if (inputValidation && !inputValidation.ok) throw new Error(inputValidation.message);
   if (!stillCurrent()) return;
+  // A file-selected or ordinary camera photo has no scan metadata, so it is a
+  // front-only simulation. Only a completed guided scan may request the
+  // additional directional images.
+  setSimulationProgress(0, hasGuidedScan ? getSimulationDirections().length : 1);
   analysisText.textContent = appendFaceAnalysis(result.analysis, result.faceAnalysis);
   renderFaceScoreComparison(result.faceAnalysis, null);
   await runScanAnimation(result.profile, result.faceAnalysis);
@@ -1731,8 +1766,14 @@ async function renderResult(result) {
     // identity and appearance anchor. Never let a direction request fall
     // back to the original Before image or a different generated image.
     result.canonicalAfterImage = generatedImage;
-    setSimulationStatus("正面のAfter画像が完成しました。残りの方向を順番に生成しています…");
-    const generatedViews = await generateDirectionalAfterImages(result, generatedImage, setSimulationProgress);
+    let generatedViews = { front: generatedImage };
+    if (hasGuidedScan) {
+      setSimulationStatus("正面のAfter画像が完成しました。残りの方向を順番に生成しています…");
+      generatedViews = await generateDirectionalAfterImages(result, generatedImage, setSimulationProgress);
+    } else {
+      setSimulationStatus("正面のAfter画像を表示しています…");
+      setSimulationProgress(1, 1);
+    }
     if (!stillCurrent()) return;
     setSimulationStatus("正面のAfter画像を表示しています…");
     renderDirectionalAfterViewer(afterImage, generatedImage, result, generatedViews);
@@ -1746,7 +1787,10 @@ async function renderResult(result) {
       result.afterFaceAnalysis
     );
     setSimulationStatus("シミュレーションが完了しました。");
-    setSimulationProgress(7);
+    setSimulationProgress(
+      hasGuidedScan ? getSimulationDirections().length : 1,
+      hasGuidedScan ? getSimulationDirections().length : 1
+    );
   } catch (error) {
     if (!stillCurrent()) return;
     if ([403, 429].includes(Number(error?.status))) throw error;
@@ -1856,11 +1900,12 @@ async function generateDirectionalAfterImages(result, frontImage, onProgress = (
 
 function renderDirectionalAfterViewer(container, frontImage, result, generated = { front: frontImage }) {
   const views = result.faceAnalysis?.scan?.views || {};
+  const hasGuidedScan = result.faceAnalysis?.scan?.completed === true;
   const labels = { front: "正面", left45: "左45°", right45: "右45°", left90: "左真横", right90: "右真横", up: "上", down: "下" };
   const icons = { front: "◎", left45: "↖", right45: "↗", left90: "←", right90: "→", up: "↑", down: "↓" };
   const scanKeys = { front: ["front"], left45: ["left45"], right45: ["right45"], left90: ["left90"], right90: ["right90"], up: ["up"], down: ["down"] };
   container.innerHTML = `
-    <div class="directional-after-viewer">
+    <div class="directional-after-viewer${hasGuidedScan ? "" : " front-only-result"}">
       <div class="directional-after-stage">
         <img class="directional-after-image" src="${frontImage}" alt="シミュレーション後の${labels.front}画像">
         <p class="directional-after-status" aria-live="polite">正面のAfter画像</p>
@@ -1883,7 +1928,7 @@ function renderDirectionalAfterViewer(container, frontImage, result, generated =
   const image = container.querySelector(".directional-after-image");
   const status = container.querySelector(".directional-after-status");
   const tabs = container.querySelectorAll(".directional-after-tab");
-  const allowedDirections = new Set(getSimulationDirections());
+  const allowedDirections = new Set(hasGuidedScan ? getSimulationDirections() : ["front"]);
   tabs.forEach((tab) => { if (!allowedDirections.has(tab.dataset.direction)) tab.remove(); });
   if (allowedDirections.size <= 1) {
     container.querySelector(".directional-after-controls")?.remove();
@@ -1914,6 +1959,7 @@ function renderDirectionalAfterViewer(container, frontImage, result, generated =
 
 function renderDirectionalBeforeViewer(container, result) {
   const views = result.faceAnalysis?.scan?.views || {};
+  const hasGuidedScan = result.faceAnalysis?.scan?.completed === true;
   const labels = { front: "正面", left45: "左45°", right45: "右45°", left90: "左真横", right90: "右真横", up: "上", down: "下" };
   const scanKeys = { front: ["front"], left45: ["left45"], right45: ["right45"], left90: ["left90"], right90: ["right90"], up: ["up"], down: ["down"] };
   const imageMap = Object.fromEntries(Object.entries(scanKeys).map(([direction, keys]) => [
@@ -1922,7 +1968,7 @@ function renderDirectionalBeforeViewer(container, result) {
   ]));
   const initialImage = imageMap.front || result.beforeImage;
   container.innerHTML = `
-    <div class="directional-after-viewer directional-before-viewer">
+    <div class="directional-after-viewer directional-before-viewer${hasGuidedScan ? "" : " front-only-result"}">
       <div class="directional-after-stage">
         <img class="directional-after-image" src="${initialImage}" alt="シミュレーション前の${labels.front}画像">
         <p class="directional-after-status" aria-live="polite">正面のBefore画像（スキャン画像）</p>
