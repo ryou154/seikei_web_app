@@ -101,9 +101,18 @@ async function initialize() {
     console.warn("プラン設定を読み込めなかったため、既定の設定を使用します。", error);
   }
   if (initializedUid === uid && subscription) return currentPlanType();
-  const response = await window.AppAuth.fetch("/api/account/plan", { cache: "no-store" });
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(data.error || "アカウントのプランを読み込めませんでした。");
+  let data;
+  try {
+    const response = await window.AppAuth.fetch("/api/account/plan", { cache: "no-store", preserveSessionOnForbidden: true });
+    if (!response.ok) throw new Error("Plan request failed");
+    data = await response.json();
+    if (!data || typeof data !== "object" || !Object.hasOwn(data, "plan")) throw new Error("Invalid plan response");
+  } catch {
+    // Retry on the next initialization without saving a paid subscription.
+    subscription = null; initializedUid = null;
+    return currentPlanType();
+  }
+  if (window.AppAuth?.uid !== uid) return currentPlanType();
   if (data.plan) applySubscription(data.plan);
   else {
     const migrated = legacyPlan();
@@ -137,10 +146,11 @@ async function cancelPlan() {
 }
 function currentPlanType() {
   if (initializedUid && initializedUid === window.AppAuth?.uid) return effectivePlanType(subscription);
-  if (typeof window !== "undefined" && window.AppAuth?.uid) return "free";
+  if (typeof window !== "undefined" && window.AppAuth?.uid) return "monthly";
   return effectivePlanType(legacyPlan());
 }
 function currentEntitlementPlanType() {
+  if (typeof window !== "undefined" && window.AppAuth?.uid && initializedUid !== window.AppAuth.uid) return "monthly";
   if (initializedUid && initializedUid === window.AppAuth?.uid) return entitlementPlanType(subscription);
   return entitlementPlanType(legacyPlan());
 }
@@ -168,7 +178,7 @@ function canConsumeSimulation(planType = currentEntitlementPlanType()) { const u
 function consumeSimulation(planType = currentEntitlementPlanType()) { const usage = getUsage(planType); const policy = getPlanPolicy(planType); if (usage.simulations < policy.simulationLimit) usage.simulations += 1; else if (isPaidPlan(planType) && usage.bonusSimulations > 0) { usage.bonusSimulations -= 1; localStorage.setItem(bonusUsageKey(), String(usage.bonusSimulations)); } else return false; localStorage.setItem(usageKey(planType), JSON.stringify({ simulations: usage.simulations, chats: usage.chats, bonusSimulations: 0 })); return true; }
 function addBonusSimulations(count = 15, planType = currentEntitlementPlanType()) { if (!isPaidPlan(planType)) throw new Error("追加シミュレーションは有料プランで利用できます。"); const balance = migrateLegacyBonusSimulations() + Math.max(0, Math.floor(count)); localStorage.setItem(bonusUsageKey(), String(balance)); return balance; }
 function consumeChat(planType = currentEntitlementPlanType()) { const usage = getUsage(planType); if (!canUseChat(planType, usage.chats)) return false; usage.chats += 1; localStorage.setItem(usageKey(planType), JSON.stringify(usage)); return true; }
-async function usageRequest(action, payload = {}) { const response = await window.AppAuth.fetch("/api/account/usage", { method: action ? "POST" : "GET", cache: "no-store", headers: action ? { "Content-Type": "application/json" } : {}, ...(action ? { body: JSON.stringify({ action, ...payload }) } : {}) }); const data = await response.json().catch(() => ({})); if (!response.ok) throw new Error(data.error || "利用回数を確認できませんでした。"); return data; }
+async function usageRequest(action, payload = {}) { const response = await window.AppAuth.fetch("/api/account/usage", { preserveSessionOnForbidden: true, method: action ? "POST" : "GET", cache: "no-store", headers: action ? { "Content-Type": "application/json" } : {}, ...(action ? { body: JSON.stringify({ action, ...payload }) } : {}) }); const data = await response.json().catch(() => ({})); if (!response.ok) throw new Error(data.error || "利用回数を確認できませんでした。"); return data; }
 function getServerUsage() { return usageRequest(); }
 function consumeServerSimulation(operationId) { return usageRequest("consumeSimulation", { operationId }); }
 function refundServerSimulation(operationId, period) { return usageRequest("refundSimulation", { operationId, period }); }
