@@ -2048,3 +2048,61 @@ body[data-auth-page="register"] .auth-buttons { align-items: center; }
 .directional-after-controls .direction-up.is-active::before,
 .directional-after-controls .direction-down:hover::before,
 .directional-after-controls .direction-down.is-active::before { background: #8fc4d7; }
+
+/* Keep the image and direction controls inside an expanding comparison frame. */
+.comparison .after-preview:has(.directional-after-viewer),
+.comparison .image-placeholder:has(.directional-before-viewer) {
+  display: block;
+  height: auto;
+  aspect-ratio: auto;
+  overflow: visible;
+}
+.comparison .directional-after-viewer { width: 100%; min-width: 0; }
+.comparison .directional-after-stage > img {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: var(--comparison-aspect-ratio, 4 / 3);
+  max-height: none;
+  object-fit: contain;
+  border-radius: 8px;
+}
+
+
+/* Overlay the direction selector on the lower-right corner of the After image. */
+.after-preview .directional-after-stage { display: grid; grid-template-columns: minmax(0, 1fr); }
+.after-preview .directional-after-stage > img { grid-area: 1 / 1; }
+.after-preview .directional-after-status { grid-area: 2 / 1; padding: 8px; }
+.after-preview .directional-after-controls {
+  grid-area: 1 / 1;
+  align-self: end;
+  justify-self: end;
+  z-index: 1;
+  margin: 8px;
+  padding: 0;
+  border-radius: 12px;
+  background: transparent;
+  box-shadow: none;
+  grid-template-columns: repeat(3, 44px);
+  grid-template-rows: repeat(3, 32px);
+  gap: 2px;
+}
+.after-preview .directional-after-controls .directional-after-tab {
+  width: 44px;
+  height: 32px;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  font-size: .65rem;
+}
+.after-preview .directional-after-controls .directional-after-tab span { font-size: .6rem; }
+@media (max-width: 600px) {
+  .after-preview .directional-after-controls {
+    margin: 5px;
+    padding: 0;
+    grid-template-columns: repeat(3, 40px);
+    grid-template-rows: repeat(3, 30px);
+  }
+  .after-preview .directional-after-controls .directional-after-tab { width: 40px; height: 30px; }
+  .after-preview .directional-after-controls .directional-after-tab span { font-size: .56rem; }
+}

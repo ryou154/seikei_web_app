@@ -151,9 +151,20 @@ async function initialize() {
     console.warn("プラン設定を読み込めなかったため、既定の設定を使用します。", error);
   }
   if (initializedUid === uid && subscription) return currentPlanType();
-  const response = await window.AppAuth.fetch("/api/account/plan", { cache: "no-store" });
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(data.error || "アカウントのプランを読み込めませんでした。");
+  let data;
+  try {
+    const response = await window.AppAuth.fetch("/api/account/plan", { cache: "no-store", preserveSessionOnForbidden: true });
+    if (!response.ok) throw new Error("Plan request failed");
+    data = await response.json();
+    if (!data || typeof data !== "object" || !Object.hasOwn(data, "plan")) throw new Error("Invalid plan response");
+  } catch {
+    // Retry on the next initialization without saving a paid subscription.
+    subscription = null;
+    initializedUid = null;
+    serverPlanContext = null;
+    return currentPlanType();
+  }
+  if (window.AppAuth?.uid !== uid) return currentPlanType();
   if (data.plan) applySubscription(data.plan);
   else {
     const migrated = legacyPlan();
@@ -193,18 +204,19 @@ function currentPlanType() {
   const uid = typeof window !== "undefined" ? window.AppAuth?.uid : null;
   if (serverPlanContext && initializedUid && initializedUid === uid) return serverPlanContext.displayPlanType;
   if (initializedUid && initializedUid === uid) return effectivePlanType(subscription);
-  if (typeof window !== "undefined" && window.AppAuth?.uid) return "free";
+  if (typeof window !== "undefined" && window.AppAuth?.uid) return "monthly";
   return effectivePlanType(legacyPlan());
 }
 function currentEntitlementPlanType() {
   const uid = typeof window !== "undefined" ? window.AppAuth?.uid : null;
   if (serverPlanContext && initializedUid && initializedUid === uid) return serverPlanContext.entitlementPlanType;
   if (initializedUid && initializedUid === uid) return entitlementPlanType(subscription);
+  if (typeof window !== "undefined" && window.AppAuth?.uid) return "monthly";
   return entitlementPlanType(legacyPlan());
 }
 function getSubscription() { return subscription || legacyPlan(); }
 function reset() { subscription = null; initializedUid = null; serverPlanContext = null; }
-async function usageRequest(action, payload = {}) { const response = await window.AppAuth.fetch("/api/account/usage", { method: action ? "POST" : "GET", cache: "no-store", headers: action ? { "Content-Type": "application/json" } : {}, ...(action ? { body: JSON.stringify({ action, ...payload }) } : {}) }); const data = await response.json().catch(() => ({})); if (!response.ok) throw new Error(data.error || "利用回数を確認できませんでした。"); return data; }
+async function usageRequest(action, payload = {}) { const response = await window.AppAuth.fetch("/api/account/usage", { preserveSessionOnForbidden: true, method: action ? "POST" : "GET", cache: "no-store", headers: action ? { "Content-Type": "application/json" } : {}, ...(action ? { body: JSON.stringify({ action, ...payload }) } : {}) }); const data = await response.json().catch(() => ({})); if (!response.ok) throw new Error(data.error || "利用回数を確認できませんでした。"); return data; }
 function getServerUsage() { return usageRequest(); }
 function addServerBonusSimulations() { return usageRequest("addTestTopup"); }
 

@@ -242,3 +242,19 @@ test('private clinic pages redirect anonymous visitors to clinic login and keep 
 test('clinic registration and login remain public for anonymous visitors',async()=>{
  for(const page of ['/clinic-partner-register.html','/clinic-partner-login.html']){const app=await setup(page);await app.signedOut();assert.deepEqual(app.state.redirects,[]);assert.equal(app.api.uid,null);}
 });
+
+test("simulation forbidden responses remain available for inline errors without redirecting", async () => {
+  const app = await setup();
+  await app.login("alice", true);
+  app.state.status = 403;
+  for (const url of ["/api/gemini-edit", "/api/account/usage"]) {
+    const response = await app.api.fetch(url, { preserveSessionOnForbidden: true });
+    assert.equal(response.status, 403);
+  }
+  assert.equal(app.api.uid, "alice");
+  assert.equal(app.node("app-content").hidden, false);
+  assert.deepEqual(app.state.redirects, []);
+  app.state.status = 401;
+  await assert.rejects(app.api.fetch("/api/gemini-edit", { preserveSessionOnForbidden: true }));
+  assert.equal(app.api.uid, null);
+});

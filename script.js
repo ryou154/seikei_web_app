@@ -888,7 +888,7 @@ function resetGuidedScan() {
   cameraScanProgressBar.style.width = "0%";
   cameraScanSteps.querySelectorAll("span").forEach((item) => {
     item.classList.remove("active", "done");
-    item.hidden = false;
+    item.hidden = !isPaidPlan() && item.dataset.scanStep !== "front";
   });
 }
 
@@ -909,11 +909,10 @@ function startGuidedScan() {
     horizontalSign: 0,
     verticalSign: 0,
     failures: 0,
-    stepStartedAt: 0
+    stepStartedAt: 0,
+    frontOnly: !isPaidPlan()
   };
-  if (!isPaidPlan()) {
-    cameraScanSteps.querySelectorAll("span").forEach((item) => { item.hidden = item.dataset.scanStep !== "front"; });
-  }
+  cameraScanSteps.querySelectorAll("span").forEach((item) => { item.hidden = guidedScan.frontOnly && item.dataset.scanStep !== "front"; });
   captureButton.disabled = true;
   captureButton.textContent = "スキャン中…";
   cameraScanStatus.textContent = "これから音声案内が流れます。音声に従って顔を動かしてください。";
@@ -1125,7 +1124,7 @@ async function acceptGuidedScanView(stepKey, imageData, analysis) {
   const completedItem = cameraScanSteps.querySelector(`[data-scan-step="${stepKey}"]`);
   completedItem?.classList.remove("active");
   completedItem?.classList.add("done");
-  if (!isPaidPlan() && stepKey === "front") {
+  if (guidedScan.frontOnly && stepKey === "front") {
     completeGuidedScan();
     return;
   }
@@ -2024,6 +2023,7 @@ async function createGeminiAfterImage(result, sourceImage = selectedImageData, v
     return { direction, image: prepared.data };
   }))).filter(Boolean);
   const response = await window.AppAuth.fetch("/api/gemini-edit", {
+    preserveSessionOnForbidden: true,
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
