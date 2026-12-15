@@ -99,6 +99,9 @@ function normalizePlan(input, previous = null, now = Date.now()) {
   const keepCurrentTerm = samePlan && Number(previous?.endsAt) > now;
   return {
     planType,
+    // The selected plan is also the trial's entitlement basis. Keeping the
+    // previous monthly/annual value here makes the card tag disagree with
+    // the displayed selected plan after a test switch.
     trialPlanType: planType,
     startedAt: keepCurrentTerm ? previous.startedAt : now,
     endsAt: keepCurrentTerm ? previous.endsAt : now + (planType === "annual" ? 365 : 30) * 24 * 60 * 60 * 1000,
@@ -419,7 +422,6 @@ function createAccountHandler({ authenticate = authorize, getStore, deleteImages
         const period = usagePeriod(planType, plan);
         if (method === "GET") return { status: 200, data: { usage: await database.usage(uid, period), ...publicPlanContext(context), planType, period, limit: policy.simulationLimit } };
         if (payload.action === "addTestTopup") {
-          if (policy.directions.length <= 1) throw new InputError("追加シミュレーションは有料プランで利用できます。", 403);
           return { status: 200, data: { bonusSimulations: await database.addBonusSimulations(uid, 15), testOnly: true } };
         }
         if (payload.action === "migrateLegacyTopup") {

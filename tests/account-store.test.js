@@ -171,6 +171,7 @@ test("trial transitions, cancellation, expiration and re-selection use one share
 
   const changed = normalizePlan({ planType: "annual" }, first, start + 10 * day);
   assert.equal(changed.trialStartedAt, start);
+  assert.equal(changed.trialPlanType, "annual");
   assert.equal(effectivePlanType(changed, start + 29 * day), "trial-annual");
   assert.equal(effectivePlanType(changed, start + 30 * day), "annual");
 
@@ -285,16 +286,18 @@ test("chat quota returns after a failed generation reservation and then reaches 
   assert.equal((await store.consumeChat("user-a", period, 1, "chat-success-0001")).ok, true);
   assert.equal((await store.consumeChat("user-a", period, 1, "chat-limit-0001")).ok, false);
 });
-test("test top-ups are clearly marked and unavailable to free accounts", async () => {
+test("test top-ups are clearly marked and available to every plan", async () => {
   const { store, handler } = setup();
   const free = await handler(req("POST", "/api/account/usage", { action: "addTestTopup" }));
-  assert.equal(free.status, 403);
-  assert.equal((await handler(req("GET", "/api/account/usage"))).data.usage.bonusSimulations, 0);
+  assert.equal(free.status, 200);
+  assert.equal(free.data.testOnly, true);
+  assert.equal(free.data.bonusSimulations, 15);
+  assert.equal((await handler(req("GET", "/api/account/usage"))).data.usage.bonusSimulations, 15);
   await store.savePlan("user-a", { planType: "monthly", startedAt: Date.now(), endsAt: Date.now() + 30 * 86400000, trialStartedAt: Date.now() - 31 * 86400000 });
   const paid = await handler(req("POST", "/api/account/usage", { action: "addTestTopup" }));
   assert.equal(paid.status, 200);
   assert.equal(paid.data.testOnly, true);
-  assert.equal(paid.data.bonusSimulations, 15);
+  assert.equal(paid.data.bonusSimulations, 30);
   assert.equal(Object.hasOwn(paid.data, "purchase"), false);
 });
 test("history supports idempotent save, limit and deletion", async () => {

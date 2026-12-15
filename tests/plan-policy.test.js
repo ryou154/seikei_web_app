@@ -42,6 +42,19 @@ test("plan context separates the displayed trial from its paid entitlement", () 
   assert.equal(context.policy.directions.length, 7);
 });
 
+test("current plan selection wins over a stale trial plan type", () => {
+  const now = Date.UTC(2026, 0, 1);
+  const context = policy.resolvePlanContext({
+    planType: "annual",
+    trialPlanType: "monthly",
+    startedAt: now,
+    endsAt: now + 365 * 24 * 60 * 60 * 1000,
+    trialStartedAt: now - 31 * 24 * 60 * 60 * 1000
+  }, { now });
+  assert.equal(context.displayPlanType, "annual");
+  assert.equal(context.entitlementPlanType, "annual");
+});
+
 test("shared plan evaluator treats active trial, cancellation and expiration consistently", () => {
   const now = Date.UTC(2026, 0, 1);
   const day = 24 * 60 * 60 * 1000;

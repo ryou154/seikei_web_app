@@ -19,4 +19,16 @@ test("guided scan uses dedicated 45-degree audio files", () => {
 test("scan audio playback errors are not silently swallowed", () => {
   assert.match(script, /Scan audio playback failed/);
   assert.match(script, /Scan feedback audio playback failed/);
+  assert.match(script, /scan-audio-enable/);
+  assert.match(script, /unlockScanAudio\("intro"\)/);
+  assert.match(script, /unlockScanAudio\("front"\)/);
+});
+
+test("directional After generation is anchored to the front result and runs in order", () => {
+  assert.match(script, /const directions = \["front", \.\.\.configuredDirections\.filter/);
+  assert.match(script, /result\.canonicalAfterImage = generatedImage/);
+  assert.match(script, /const canonicalAfterImage = result\.canonicalAfterImage \|\| frontImage/);
+  assert.match(script, /createGeminiAfterImage\(result, canonicalAfterImage, direction\)/);
+  assert.match(server, /locked canonical generated front After image/);
+  assert.match(server, /Directional consistency requirement/);
 });

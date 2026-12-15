@@ -58,8 +58,9 @@ function saveChatHistory() { const messagesToSave = conversation.filter((message
 historyToggle.addEventListener("click", () => { historyPanel.hidden = !historyPanel.hidden; if (!historyPanel.hidden) renderChatHistory(); });
 newChatButton.addEventListener("click", () => { saveChatHistory(); currentChatId = `chat-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`; conversation.splice(0, conversation.length); messages.replaceChildren(status); status.textContent = ""; summary.hidden = true; input.value = ""; imageInput.value = ""; historyPanel.hidden = true; addMessage("assistant", "何を相談しましょうか？", true); input.focus(); });
 const accessDialog = document.createElement("dialog");
+accessDialog.className = "chat-access-dialog";
 accessDialog.style.cssText = "border:1px solid #cfe3ea;border-radius:12px;padding:28px;max-width:460px;color:#173c4e;box-shadow:0 20px 60px rgba(23,60,78,.2)";
-accessDialog.innerHTML = "<h2>チャット相談は有料プラン限定です</h2><p>この画面は有料プランのユーザーのみ利用できます。</p><div><button type=\"button\" data-plan-link>有料プランに変更する</button><button type=\"button\" data-home-link>ホーム画面に戻る</button></div>";
+accessDialog.innerHTML = "<h2>チャット相談は有料プラン限定です</h2><p>現在の無料プランではチャット相談を利用できません。月額プランまたは年額プランを選択すると利用できます。</p><div><button type=\"button\" data-plan-link>プラン選択画面へ進む</button><button type=\"button\" data-home-link>ホーム画面に戻る</button></div>";
 document.body.append(accessDialog);
 accessDialog.querySelector("[data-plan-link]").addEventListener("click", () => { location.href = "/plans.html"; });
 accessDialog.querySelector("[data-home-link]").addEventListener("click", () => { location.href = "/home.html"; });

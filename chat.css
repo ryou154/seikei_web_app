@@ -142,10 +142,20 @@ body.chat-page::after {
 .chat-history-list button small { color: var(--muted); font-size: 11px; }
 .navigation-prompts { z-index: 100; }
 .navigation-help-prompt { position: relative; z-index: 1000; }
+.chat-access-dialog > div { display: flex; flex-wrap: wrap; gap: 8px; }
 @media (max-width: 640px) {
   .chat-panel { --chat-right-inset: 16px; }
   .chat-summary,
   .quick-prompts { margin-left: 0; margin-right: 0; }
   .chat-composer { bottom: 10px; }
   .chat-page .navigation-prompts { bottom: 100px; }
+  .chat-access-dialog {
+    width: calc(100% - 24px);
+    max-width: none !important;
+    padding: 20px !important;
+  }
+  .chat-access-dialog h2 { font-size: 19px; line-height: 1.45; }
+  .chat-access-dialog p { font-size: 13px; line-height: 1.65; }
+  .chat-access-dialog > div { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .chat-access-dialog > div button { min-height: 44px; padding: 8px 6px; font-size: 12px; }
 }

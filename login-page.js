@@ -9,6 +9,11 @@ function messageFor(error) {
     "auth/popup-blocked": "ポップアップを許可して、もう一度Googleログインを押してください。",
     "auth/account-exists-with-different-credential": "以前使用したログイン方法でログインしてください。",
     "auth/too-many-requests": "操作回数が多いため、少し待ってからお試しください。",
+    "auth/user-not-found": "登録されていないメールアドレスです。新規登録または入力内容を確認してください。",
+    "auth/wrong-password": "メールアドレスまたはパスワードを確認してください。",
+    "auth/user-disabled": "このアカウントは無効になっています。管理者へ確認してください。",
+    "auth/web-storage-unsupported": "このブラウザの保存機能を利用できません。Safariのプライベートブラウズを解除し、Cookieとサイトデータを許可して再試行してください。",
+    "auth/configuration-not-found": "Firebase認証の設定を確認できません。管理者へ連絡してください。",
     "auth/network-request-failed": "Google/Firebase認証サーバーとの通信に失敗しました。Chromeの通常タブで開き直し、通信できる状態で再試行してください。",
     "auth/unauthorized-domain": "このアドレスはFirebase Authenticationの承認済みドメインに登録されていません。プロジェクト管理者に設定を依頼してください。",
     "auth/operation-not-allowed": "FirebaseでGoogleログインが有効になっていません。プロジェクト管理者に確認してください。"

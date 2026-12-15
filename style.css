@@ -721,6 +721,21 @@ button:disabled {
 .simulation-progress { min-height: 1.4em; margin: 2px 0 0; color: var(--primary-dark); font-size: .85rem; }
 .after-generation-progress { display: block; margin-top: 8px; color: var(--primary-dark); font-size: .85rem; font-weight: 700; }
 .simulation-error { margin: 10px 0 0; padding: 10px 12px; border: 1px solid #f2b8b5; border-radius: 8px; background: #fff1f0; color: #8c1d18; line-height: 1.5; }
+.simulation-topup-dialog { width: min(460px, calc(100% - 32px)); padding: 0; border: 0; border-radius: 18px; background: transparent; box-shadow: 0 20px 60px rgb(20 48 61 / 28%); }
+.simulation-topup-dialog::backdrop { background: rgb(20 48 61 / 48%); }
+.simulation-topup-card { position: relative; padding: 30px; border: 1px solid #c7e1e8; border-radius: 18px; background: #fff; color: var(--ink); }
+.simulation-topup-card h2 { margin: 4px 36px 12px 0; color: var(--primary-dark); font-size: 22px; }
+.simulation-topup-card > p:not(.section-kicker):not(.simulation-topup-note) { margin: 0; color: var(--muted); line-height: 1.7; }
+.simulation-topup-close { position: absolute; top: 14px; right: 14px; width: 34px; height: 34px; border: 0; border-radius: 50%; color: var(--primary-dark); background: var(--soft); font-size: 24px; line-height: 1; cursor: pointer; }
+.simulation-topup-offer { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-top: 20px; padding: 16px; border: 1px solid #b9dce5; border-radius: 12px; background: #f1fafc; color: var(--primary-dark); }
+.simulation-topup-offer strong { font-size: 16px; }
+.simulation-topup-offer span { font-size: 20px; font-weight: 800; white-space: nowrap; }
+.simulation-topup-note { margin: 12px 0 0; color: var(--muted); font-size: 12px; line-height: 1.6; }
+.simulation-topup-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 22px; }
+.simulation-topup-actions .main-action { flex: 1 1 240px; margin: 0; }
+.simulation-topup-actions .sub-button { flex: 0 0 auto; }
+.simulation-topup-actions button:disabled { cursor: wait; opacity: .65; }
+.simulation-topup-card .inline-status { min-height: 1.4em; margin: 12px 0 0; color: var(--primary-dark); font-size: 13px; }
 .conditions-panel.step-hidden { display: none; }
 .capture-panel.step-hidden { display: none; }
 .app-page .conditions-panel.step-hidden { display: none; }
@@ -770,12 +785,18 @@ button:disabled {
 }
 
 .analysis-box {
-  margin-bottom: 18px;
+  margin: 28px 0 18px;
+  padding: 18px 16px;
   background: var(--blue-soft);
 }
 
+.analysis-box h3 {
+  margin: 0 0 12px;
+  line-height: 1.4;
+}
+
 .analysis-box p {
-  margin-bottom: 0;
+  margin: 0;
   line-height: 1.85;
 }
 
@@ -2105,4 +2126,224 @@ body[data-auth-page="register"] .auth-buttons { align-items: center; }
   }
   .after-preview .directional-after-controls .directional-after-tab { width: 40px; height: 30px; }
   .after-preview .directional-after-controls .directional-after-tab span { font-size: .56rem; }
+}
+
+/* Direction controls stay in the existing lower-right grid, but use clear
+   cards instead of the old arrow-shaped overlay that obscured the labels. */
+.directional-after-controls .directional-after-tab,
+.after-preview .directional-after-controls .directional-after-tab {
+  position: relative;
+  display: flex;
+  width: auto;
+  height: auto;
+  min-width: 68px;
+  min-height: 48px;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  padding: 5px 7px;
+  border: 2px solid #23667e;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, .97) !important;
+  color: #164b60;
+  clip-path: none !important;
+  box-shadow: 0 4px 10px rgba(17, 62, 79, .24);
+  font-size: .78rem;
+  font-weight: 800;
+  line-height: 1.1;
+  text-shadow: none;
+}
+.directional-after-controls .directional-after-tab::before { display: none !important; }
+.directional-after-controls .directional-after-tab:hover,
+.directional-after-controls .directional-after-tab:focus-visible,
+.directional-after-controls .directional-after-tab.is-active {
+  border-color: #0e7893;
+  background: #d9f3f8 !important;
+  color: #0b4157;
+  transform: translateY(-1px);
+}
+.directional-after-controls .directional-after-tab:focus-visible {
+  outline: 3px solid rgba(44, 145, 171, .42);
+  outline-offset: 2px;
+}
+.directional-after-controls .directional-after-icon {
+  position: static;
+  z-index: auto;
+  font-size: 1.05rem !important;
+  line-height: 1;
+}
+.directional-after-controls .directional-after-label {
+  position: static;
+  z-index: auto;
+  font-size: .75rem !important;
+  white-space: nowrap;
+}
+.after-preview .directional-after-controls {
+  grid-template-columns: repeat(3, minmax(68px, 1fr));
+  grid-template-rows: repeat(3, 48px);
+  gap: 5px;
+  margin: 10px;
+  padding: 8px;
+  border: 1px solid rgba(24, 83, 103, .38);
+  border-radius: 14px;
+  background: rgba(242, 251, 253, .92);
+  box-shadow: 0 7px 18px rgba(17, 62, 79, .2);
+}
+.scan-audio-enable {
+  align-self: center;
+  border: 1px solid #2c819b;
+  border-radius: 999px;
+  padding: 9px 16px;
+  background: #e8f8fb;
+  color: #14556b;
+  font-weight: 800;
+  cursor: pointer;
+}
+.scan-audio-enable:hover,
+.scan-audio-enable:focus-visible { background: #d4f0f5; }
+@media (max-width: 600px) {
+  .after-preview .directional-after-controls {
+    grid-template-columns: repeat(3, 58px);
+    grid-template-rows: repeat(3, 44px);
+    gap: 4px;
+    margin: 6px;
+    padding: 5px;
+  }
+  .directional-after-controls .directional-after-tab,
+  .after-preview .directional-after-controls .directional-after-tab {
+    min-width: 58px;
+    min-height: 44px;
+    padding: 3px;
+    gap: 1px;
+    flex-direction: column;
+  }
+  .directional-after-controls .directional-after-icon { font-size: .9rem !important; }
+  .directional-after-controls .directional-after-label { font-size: .6rem !important; }
+}
+
+/* Keep the direction selector below the After image so it never covers the
+   face. The existing three-by-three positions are preserved inside this
+   separate control area. */
+.after-preview .directional-after-stage {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+}
+.after-preview .directional-after-stage > img { order: 1; }
+.after-preview .directional-after-controls {
+  order: 2;
+  align-self: center;
+  position: static;
+  z-index: auto;
+  width: max-content;
+  max-width: 100%;
+  margin: 12px auto 4px;
+}
+.after-preview .directional-after-status {
+  order: 3;
+  padding: 6px 8px;
+  text-align: center;
+}
+
+/* PCの既存配置は維持し、方向ボタンを画像下へ移すのはスマホだけにする。 */
+@media (min-width: 601px) {
+  .after-preview .directional-after-stage {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    position: relative;
+  }
+  .after-preview .directional-after-stage > img { grid-area: 1 / 1; }
+  .after-preview .directional-after-controls {
+    grid-area: 1 / 1;
+    align-self: end;
+    justify-self: end;
+    position: relative;
+    z-index: 1;
+    width: max-content;
+    margin: 10px;
+  }
+  .after-preview .directional-after-status {
+    grid-area: 2 / 1;
+    order: initial;
+  }
+}
+
+@media (max-width: 600px) {
+  body { font-size: 14px; }
+  .app-header { padding: 18px 12px 16px; }
+  .app-header > div,
+  .layout { width: calc(100% - 20px); }
+  .panel { padding: 14px; }
+  .app-page .layout { width: calc(100% - 20px); gap: 10px; padding: 6px; }
+
+  .login-page .app-header { display: block; padding: 18px 12px 14px; }
+  .login-page .app-header .eyebrow { margin-bottom: 8px; font-size: 18px; }
+  .login-page .app-header .lead { margin: 0; font-size: 13px; line-height: 1.55; }
+  .login-page .clinic-entry-bubble {
+    width: 100%;
+    max-width: none;
+    margin-top: 12px;
+    padding: 10px 12px;
+    border-radius: 12px;
+  }
+  .login-page .clinic-entry-bubble > p { margin-bottom: 4px; font-size: 13px; }
+  .login-page .clinic-entry-bubble a { min-height: 34px; font-size: 12px; }
+  .login-page .auth-panel {
+    margin: 10px;
+    padding: 18px 14px;
+    border-radius: 12px;
+  }
+  .login-page .auth-panel h2 { font-size: 21px; }
+  .login-page .auth-panel > p { font-size: 13px; line-height: 1.6; }
+  .login-page .auth-buttons { gap: 8px; }
+  .login-page .auth-buttons button,
+  .login-page .auth-buttons a { min-height: 42px; font-size: 13px; }
+
+  /* After画像の下で、指定順に横へスライドできる7方向ボタン。 */
+  .after-preview .directional-after-stage {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .after-preview .directional-after-stage > img { order: 1; }
+  .after-preview .directional-after-controls {
+    order: 2;
+    display: flex;
+    flex-wrap: nowrap;
+    align-self: stretch;
+    justify-content: flex-start;
+    width: 100%;
+    max-width: 100%;
+    margin: 10px 0 4px;
+    padding: 6px 2px 8px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+  .after-preview .directional-after-controls::-webkit-scrollbar { display: none; }
+  .after-preview .directional-after-controls .directional-after-tab,
+  .directional-after-controls .directional-after-tab {
+    flex: 0 0 72px;
+    width: 72px;
+    min-width: 72px;
+    height: 48px;
+    min-height: 48px;
+    padding: 3px;
+    flex-direction: column;
+    gap: 1px;
+  }
+  .after-preview .directional-after-controls .directional-after-tab span,
+  .directional-after-controls .directional-after-label { font-size: .62rem !important; }
+  .directional-after-controls .directional-after-icon { font-size: .95rem !important; }
+  .after-preview .directional-after-controls .directional-after-tab {
+    grid-column: auto !important;
+    grid-row: auto !important;
+  }
+  .after-preview .directional-after-status {
+    order: 3;
+    padding: 5px 6px;
+    text-align: center;
+    font-size: 12px;
+  }
 }

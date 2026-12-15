@@ -16,22 +16,24 @@ function refreshState() {
   document.querySelectorAll("[data-plan]").forEach((button) => {
     const isCurrent = planCardTypes[button.dataset.plan] === selectedCardType;
     const card = button.closest(".plan-card");
-    card?.classList.toggle("plan-card-current", isCurrent);
     card?.classList.toggle("is-current-plan", isCurrent);
+    card?.classList.remove("is-locked-plan");
     button.disabled = isCurrent;
-    button.textContent = isCurrent ? "現在のご利用プラン" : "このプランに切り替える";
+    button.textContent = isCurrent ? "選択中" : "このプランに切り替える";
+    button.removeAttribute("title");
     if (isCurrent) button.setAttribute("aria-current", "true");
     else button.removeAttribute("aria-current");
-    let badge = card?.querySelector(".plan-current-badge");
-    if (isCurrent && card && !badge) {
-      badge = document.createElement("span");
-      badge.className = "plan-current-badge";
-      badge.textContent = "現在利用中";
-      card.prepend(badge);
-    } else if (!isCurrent) badge?.remove();
+    card?.querySelector(".plan-current-badge")?.remove();
   });
 }
-async function selectPlan(plan) { status.textContent = "プランを保存しています…"; try { await window.PlanPolicy.setPlan(plan); status.textContent = `${plan}へ切り替えました（テスト表示のため決済は発生しません）。`; status.dataset.error = "false"; refreshState(); } catch (error) { status.textContent = error.message || "プランを保存できませんでした。"; status.dataset.error = "true"; } }
+function planSelectionMessage(plan) {
+  const displayType = window.PlanPolicy.getPlanContext?.().displayPlanType || "free";
+  const labels = { "trial-monthly": "月額トライアル", "trial-annual": "年額トライアル" };
+  return labels[displayType]
+    ? `${labels[displayType]}を開始しました（30日間無料・決済は発生しません）。`
+    : `${plan}へ切り替えました（テスト表示のため決済は発生しません）。`;
+}
+async function selectPlan(plan) { status.textContent = "プランを保存しています…"; try { await window.PlanPolicy.setPlan(plan); status.textContent = planSelectionMessage(plan); status.dataset.error = "false"; refreshState(); } catch (error) { status.textContent = error.message || "プランを保存できませんでした。"; status.dataset.error = "true"; } }
 document.querySelectorAll("[data-plan]").forEach((button) => button.addEventListener("click", () => { if (!button.disabled) void selectPlan(button.dataset.plan); }));
 window.addEventListener("plan-state-changed", refreshState);
 window.addEventListener("app-authorized", () => { content.hidden = false; refreshState(); });
