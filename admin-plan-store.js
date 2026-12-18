@@ -7,8 +7,29 @@ function planKind(plan, now = Date.now()) {
   return effectivePlanType(plan, now);
 }
 
-async function getActivePlanCounts(firestore) {
+async function getActivePlanCounts(firestore, listUsers) {
   const counts = { free: 0, "trial-monthly": 0, "trial-annual": 0, trial: 0, monthly: 0, annual: 0, topup: 0 };
+  if (listUsers) {
+    const snapshot = await firestore.collectionGroup("private").get();
+    const plans = new Map();
+    for (const doc of snapshot.docs) {
+      const match = /^users\/([^/]+)\/private\/subscription$/.exec(doc.ref?.path || "");
+      if (match) plans.set(match[1], doc.data()?.plan);
+    }
+    const seen = new Set();
+    let pageToken;
+    do {
+      const page = await listUsers(1000, pageToken);
+      for (const user of page.users) {
+        if (seen.has(user.uid)) continue;
+        seen.add(user.uid);
+        const key = planKind(plans.get(user.uid));
+        counts[Object.hasOwn(counts, key) ? key : "free"] += 1;
+      }
+      pageToken = page.pageToken;
+    } while (pageToken);
+    return counts;
+  }
   let subscriptionDocs = [];
   let readUserPlans = false;
   try {
@@ -61,7 +82,7 @@ async function getConfiguredPlanCatalog(firestore) {
   }
 }
 
-function createPlanAdminHandler({ firestore, authenticate }) {
+function createPlanAdminHandler({ firestore, authenticate, listUsers }) {
   const settingsRef = () => firestore.collection("adminSettings").doc("plans");
   return async (request) => {
     const identity = await authenticate(request);
@@ -73,7 +94,7 @@ function createPlanAdminHandler({ firestore, authenticate }) {
         status: 200,
         data: {
           plans: await getConfiguredPlanCatalog(firestore),
-          activeCounts: await getActivePlanCounts(firestore),
+          activeCounts: await getActivePlanCounts(firestore, listUsers),
           updatedAt: data.updatedAt || null,
           updatedBy: data.updatedBy || null
         }
@@ -84,7 +105,7 @@ function createPlanAdminHandler({ firestore, authenticate }) {
       const plans = normalizePlanCatalog(input.plans);
       const updatedAt = new Date().toISOString();
       await settingsRef().set({ plans, updatedAt, updatedBy: identity.email || identity.uid });
-      return { status: 200, data: { plans, activeCounts: await getActivePlanCounts(firestore), updatedAt, updatedBy: identity.email || identity.uid } };
+      return { status: 200, data: { plans, activeCounts: await getActivePlanCounts(firestore, listUsers), updatedAt, updatedBy: identity.email || identity.uid } };
     }
     if (url.pathname === "/api/admin/sales" && request.method === "GET") {
       const yearText = url.searchParams.get("year") || String(new Date().getFullYear());
@@ -92,7 +113,7 @@ function createPlanAdminHandler({ firestore, authenticate }) {
       const year = Number(yearText);
       if (year < 2000 || year > 9999) return { status: 400, data: { error: "年度を確認してください。" } };
 
-      const counts = await getActivePlanCounts(firestore);
+      const counts = await getActivePlanCounts(firestore, listUsers);
       const snapshot = await firestore.collection("subscriptions").get();
       let currentPlans = [];
       if (typeof firestore.collectionGroup === "function") {

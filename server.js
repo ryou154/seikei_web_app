@@ -46,7 +46,11 @@ const handleAdminUsers = createAdminUsersHandler({ authenticate: (request) => re
 const billingUsage = createBillingUsageService({
   createClient: (config) => new BigQuery({ projectId: config.billingProjectId })
 });
-const handlePlanAdmin = createPlanAdminHandler({ firestore, authenticate: (request) => requireAdmin(request, authorize) });
+const handlePlanAdmin = createPlanAdminHandler({
+  firestore,
+  authenticate: (request) => requireAdmin(request, authorize),
+  listUsers: (limit, token) => require("firebase-admin/auth").getAuth().listUsers(limit, token)
+});
 
 const port = Number(process.env.PORT || 3000);
 const apiKey = process.env.GEMINI_API_KEY;
