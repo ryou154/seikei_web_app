@@ -16,11 +16,10 @@
   const element = (id) => document.getElementById(id);
 
   async function request(path, options = {}) {
-    const planType = window.PlanPolicy?.currentPlanType?.() || "free";
     const response = await window.AppAuth.fetch(path, {
       ...options,
       cache: "no-store",
-      headers: { ...(options.body ? { "Content-Type": "application/json" } : {}), "X-Meylon-Plan": planType }
+      headers: { ...(options.body ? { "Content-Type": "application/json" } : {}), ...options.headers }
     });
     const data = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(data.error || "クラウド保存を利用できませんでした。");
@@ -37,7 +36,7 @@
     const prompt = document.querySelector(".plan-prompt-bubble");
     if (!prompt) return;
     let hasPaidPlan = false;
-    try { hasPaidPlan = window.PlanPolicy?.isPaidPlan?.(window.PlanPolicy.currentPlanType()) || false; } catch {}
+    try { hasPaidPlan = (window.PlanPolicy?.getPlanContext?.()?.policy?.directions?.length || 1) > 1; } catch {}
     prompt.hidden = hasPaidPlan;
   }
 
@@ -45,30 +44,58 @@
     const name = element("current-plan-name");
     const detail = element("current-plan-detail");
     if (!name || !detail) return;
-    const planType = window.PlanPolicy?.currentPlanType?.() || "free";
-    const plan = { free: "無料プラン", trial: "無料トライアル", monthly: "月額プラン", annual: "年額プラン" }[planType];
-    const details = {
-      "無料プラン": "正面撮影・月10回まで",
-      "無料トライアル": "7方向・10回・チャット相談",
-      "月額プラン": "月30回・7方向・広告なし",
-      "年額プラン": "365回・7方向・広告なし"
+    const context = window.PlanPolicy?.getPlanContext?.() || {};
+    const planType = context.displayPlanType || "free";
+    const entitlement = context.entitlementPlanType || planType;
+    const labels = { free: "無料プラン", "trial-monthly": "月額トライアル", "trial-annual": "年額トライアル", monthly: "月額プラン", annual: "年額プラン" };
+    const policy = context.policy || { simulationLimit: 0, chatLimit: 0, directions: [], ads: true };
+    const directionLabel = policy?.directions?.length === 1 ? "正面" : `${policy?.directions?.length || 0}方向`;
+    const chatLabel = policy?.chatLimit === Infinity ? "チャット相談 無制限" : `チャット相談 ${policy?.chatLimit || 0}回`;
+    name.textContent = labels[planType] || labels.free;
+    detail.textContent = `${directionLabel}・${policy?.simulationLimit ?? 0}回・${chatLabel}${policy?.ads ? "・広告あり" : "・広告なし"}`;
+  }
+
+  function refreshPlanCards() {
+    const context = window.PlanPolicy?.getPlanContext?.() || {};
+    const selectedPlan = context.entitlementPlanType || context.displayPlanType || "free";
+    const planTypes = {
+      "無料プラン": "free",
+      "有料プラン": "monthly",
+      "月額プラン": "monthly",
+      "年額プラン": "annual"
     };
-    name.textContent = plan;
-    detail.textContent = details[plan] || details["無料プラン"];
+    document.querySelectorAll(".plan-card [data-plan]").forEach((button) => {
+      const card = button.closest(".plan-card");
+      const isCurrent = planTypes[button.dataset.plan] === selectedPlan;
+      card?.classList.toggle("is-current-plan", isCurrent);
+      button.disabled = isCurrent;
+      button.textContent = isCurrent ? "選択中" : "このプランを選ぶ";
+      if (isCurrent) button.setAttribute("aria-current", "true");
+      else button.removeAttribute("aria-current");
+    });
   }
 
   async function selectPlan(button) {
     await window.PlanPolicy.setPlan(button.dataset.plan);
     updatePlanPrompt();
     updateCurrentPlan();
+    refreshPlanCards();
   }
 
-  document.querySelectorAll(".plan-button").forEach((button) => button.addEventListener("click", async () => {
+  function planSelectionMessage(plan) {
+    const displayType = window.PlanPolicy?.getPlanContext?.().displayPlanType || "free";
+    const labels = { "trial-monthly": "月額トライアル", "trial-annual": "年額トライアル" };
+    return labels[displayType]
+      ? `${labels[displayType]}を開始しました（30日間無料・決済は発生しません）。`
+      : `${plan}を選択しました（テスト表示のため決済は発生しません）。`;
+  }
+
+  document.querySelectorAll(".home-plans .plan-button").forEach((button) => button.addEventListener("click", async () => {
     const status = element("plan-status");
     status.textContent = "プランを保存しています…";
     try {
       await selectPlan(button);
-      status.textContent = `${button.dataset.plan}を選択しました（テスト表示のため決済は発生しません）。`;
+      status.textContent = planSelectionMessage(button.dataset.plan);
       status.dataset.error = "false";
     } catch (error) {
       status.textContent = error.message || "プランを保存できませんでした。";
@@ -82,13 +109,16 @@
   planModal?.querySelectorAll("[data-plan]").forEach((button) => button.addEventListener("click", async () => {
     const planStatus = element("plan-modal-status");
     planStatus.textContent = "プランを保存しています…";
-    try { await selectPlan(button); planStatus.textContent = `${button.dataset.plan}を選択しました（テスト表示のため決済は発生しません）。`; }
+    try { await selectPlan(button); planStatus.textContent = planSelectionMessage(button.dataset.plan); }
     catch (error) { planStatus.textContent = error.message || "プランを保存できませんでした。"; }
   }));
   updatePlanPrompt();
   updateCurrentPlan();
+  refreshPlanCards();
   if (new URLSearchParams(location.search).get("open") === "plans" && planModal) planModal.hidden = false;
   document.addEventListener("keydown", (event) => { if (event.key === "Escape") closePlanModal(); });
+  window.addEventListener("app-authorized", refreshPlanCards);
+  window.addEventListener("plan-state-changed", refreshPlanCards);
 
   function displayDate(value) {
     const date = new Date(value);

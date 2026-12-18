@@ -22,11 +22,10 @@
   }
 
   async function api(path, options = {}) {
-    const planType = window.PlanPolicy?.currentPlanType?.() || "free";
     const response = await window.AppAuth.fetch(path, {
       ...options,
       cache: "no-store",
-      headers: { ...(options.body ? { "Content-Type": "application/json" } : {}), ...options.headers, "X-Meylon-Plan": planType }
+      headers: { ...(options.body ? { "Content-Type": "application/json" } : {}), ...options.headers }
     });
     const data = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(data.error || "履歴を処理できませんでした。時間をおいて再度お試しください。");
@@ -300,8 +299,8 @@
       controls.list.replaceChildren(node("p", "history-empty", "保存された履歴はありません。シミュレーション結果を保存すると、ここに表示されます。"));
       return;
     }
-    const planType = window.PlanPolicy?.currentPlanType?.() || "free";
-    const limit = window.PlanPolicy?.getPlanPolicy?.(planType)?.historyLimit ?? 10;
+    const context = window.PlanPolicy?.getPlanContext?.();
+    const limit = context?.policy?.historyLimit ?? 10;
     controls.list.replaceChildren(...entries.slice(0, limit).map(buildCard));
   }
 

@@ -17,10 +17,11 @@
     const original = String(value || "").replace(/[\u0000-\u001f<>]/g, " ").trim();
     if (!original) return { ok: true, sanitized: "" };
     const sanitized = sanitizeAestheticRequest(original);
-    if (!sanitized) {
-      return { ok: false, message: "整形・美容に関係する希望を入力してください。関係のない言葉はシミュレーションに使用できません。" };
-    }
-    return { ok: true, sanitized };
+    // Registered phrases are only used to improve local matching. A user's
+    // ideal image may be a person reference, a style name, or natural prose
+    // that cannot be represented by the phrase list, so never reject a
+    // non-empty ideal-image description just because no phrase matched.
+    return { ok: true, sanitized: sanitized || original, original };
   }
 
   function validateFaceInput(analysis) {

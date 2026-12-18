@@ -93,11 +93,12 @@ function createAccountDeleteHandler({
       await database.deleteProfile(uid);
       await database.deleteSettings(uid);
       await database.deleteHistory(uid);
+      await database.deletePlanAndUsage(uid);
       await deleteUser(uid);
       return { status: 200, data: { deleted: true } };
     } catch (error) {
       if (error instanceof DeleteInputError) return { status: error.status, data: { error: error.message } };
-      return { status: 503, data: { error: "アカウントを削除できませんでした。データは保持されています。時間をおいて再試行してください。" } };
+      return { status: 503, data: { error: "削除処理を完了できませんでした。一部のデータが削除されている可能性があります。時間をおいて再試行してください。" } };
     }
   };
 }

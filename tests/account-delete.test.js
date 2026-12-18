@@ -41,7 +41,8 @@ test("account deletion uses the token UID and removes Storage, Firestore, then A
       async history(uid) { calls.push(`history:${uid}`); return [{ id: "entry" }]; },
       async deleteProfile(uid) { calls.push(`profile:${uid}`); },
       async deleteSettings(uid) { calls.push(`settings:${uid}`); },
-      async deleteHistory(uid) { calls.push(`delete-history:${uid}`); }
+      async deleteHistory(uid) { calls.push(`delete-history:${uid}`); },
+      async deletePlanAndUsage(uid) { calls.push(`plan-usage:${uid}`); }
     }),
     getBucket: () => ({
       async getFiles({ prefix }) {
@@ -55,7 +56,7 @@ test("account deletion uses the token UID and removes Storage, Firestore, then A
   assert.deepEqual(result, { status: 200, data: { deleted: true } });
   assert.deepEqual(calls, [
     "verify:valid-token", "history:verified-user", "storage-list:users/verified-user/simulations/",
-    "storage-delete", "profile:verified-user", "settings:verified-user", "delete-history:verified-user", "auth:verified-user"
+    "storage-delete", "profile:verified-user", "settings:verified-user", "delete-history:verified-user", "plan-usage:verified-user", "auth:verified-user"
   ]);
 });
 

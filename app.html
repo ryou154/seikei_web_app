@@ -317,6 +317,7 @@
       </label>
 
       <button id="simulate-button" type="button" class="main-action">AIシミュレーションを実行</button>
+      <p id="simulation-usage" class="simulation-usage" role="status" aria-live="polite"></p>
       <p id="simulation-status" class="simulation-status" role="status" aria-live="polite"></p>
       <p id="simulation-progress" class="simulation-progress" role="status" aria-live="polite" hidden></p>
       <p id="simulation-error" class="simulation-error hidden" role="alert"></p>
@@ -332,6 +333,25 @@
       <p id="settings-status" class="notice" role="status" aria-live="polite"></p>
       <p class="notice">この画面は学習用の参考シミュレーションです。医療診断ではありません。</p>
     </section>
+
+    <dialog id="simulation-topup-dialog" class="simulation-topup-dialog" aria-labelledby="simulation-topup-title">
+      <div class="simulation-topup-card">
+        <button id="simulation-topup-close" class="simulation-topup-close" type="button" aria-label="閉じる">×</button>
+        <p class="section-kicker">SIMULATION ADD-ON</p>
+        <h2 id="simulation-topup-title">シミュレーション回数がありません</h2>
+        <p>残り回数が0回のため、シミュレーションを実行できません。</p>
+        <div class="simulation-topup-offer">
+          <strong>シミュレーション15回追加</strong>
+          <span>¥580（税込）</span>
+        </div>
+        <p class="simulation-topup-note">決済連携前のモックアップです。追加すると、すぐにシミュレーションを再実行できます。</p>
+        <div class="simulation-topup-actions">
+          <button id="simulation-topup-add" class="main-action" type="button">15回追加（¥580）</button>
+          <button id="simulation-topup-later" class="sub-button" type="button">あとで</button>
+        </div>
+        <p id="simulation-topup-status" class="inline-status" role="status" aria-live="polite"></p>
+      </div>
+    </dialog>
 
       </div>
 
@@ -455,7 +475,7 @@
         <button id="stop-camera-button" type="button" class="camera-close-button" disabled>閉じる</button>
       </div>
       <div class="camera-stage">
-        <video id="camera-preview" class="camera-preview" autoplay playsinline></video>
+        <video id="camera-preview" class="camera-preview" autoplay muted playsinline></video>
         <div class="face-guide" aria-hidden="true"></div>
         <div id="camera-direction" class="camera-direction" aria-hidden="true">正面</div>
       </div>
@@ -475,6 +495,7 @@
         </div>
       </div>
       <p class="camera-help">動画は保存せず、端末内で顔の向きを確認します。最適な正面写真だけを登録します。</p>
+      <button id="scan-audio-enable" type="button" class="scan-audio-enable hidden">🔊 音声案内を有効にする</button>
       <div class="camera-screen-actions">
         <button id="capture-button" type="button" class="main-action" disabled>顔スキャンを開始</button>
         <button id="manual-capture-button" type="button" class="sub-button" disabled>通常撮影を使う</button>

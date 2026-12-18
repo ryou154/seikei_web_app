@@ -1,12 +1,12 @@
-const {createPartnerService}=require('./clinic-partner-service');
-const {createPartnerHandler}=require('./clinic-partner-api');
 const http = require("node:http");
 const fs = require("node:fs");
 const path = require("node:path");
 const { Firestore } = require("@google-cloud/firestore");
 const { BigQuery } = require("@google-cloud/bigquery");
 const { authorize } = require("./auth-server");
-const { createStore, createAccountHandler } = require("./account-store");
+const { createPartnerService } = require("./clinic-partner-service");
+const { createPartnerHandler } = require("./clinic-partner-api");
+const { createStore, createAccountHandler, usagePeriod } = require("./account-store");
 const { createImageService } = require("./image-store");
 const { createAccountDeleteHandler } = require("./account-delete");
 const { createClinicStore, createClinicHandler } = require("./clinic-store");
@@ -14,8 +14,8 @@ const { createClinicAdminStore, createClinicAdminHandler, requireAdmin } = requi
 const { createAdminUsersHandler } = require("./admin-users");
 const { INQUIRY_CATEGORIES, createInquiryStore, clean, normalizeCategory } = require("./inquiry-store");
 const { BillingUsageError, createBillingUsageService } = require("./billing-usage");
-const { getPlanPolicy, canUseChat } = require("./plan-policy");
-const { createPlanAdminHandler } = require("./admin-plan-store");
+const { getPlanPolicy, resolvePlanContext } = require("./plan-policy");
+const { createPlanAdminHandler, getConfiguredPlanCatalog } = require("./admin-plan-store");
 const firebaseConfig = require("./firebase-config");
 const firestore = new Firestore({ projectId: process.env.FIREBASE_PROJECT_ID || firebaseConfig.projectId, databaseId: "(default)" });
 const partnerLive = process.env.CLINIC_PARTNER_ENABLE_FIRESTORE === "true";
@@ -23,12 +23,22 @@ const partnerSandboxId = process.env.CLINIC_PARTNER_SANDBOX_ID || "";
 const partnerFirestore = partnerSandboxId ? new Firestore({projectId: process.env.FIREBASE_PROJECT_ID || firebaseConfig.projectId, databaseId: "(default)", preferRest: true}) : firestore;
 const partnerDb = require("./clinic-partner-sandbox").partnerDatabase(partnerFirestore, partnerSandboxId);
 const handlePartner = partnerLive ? createPartnerHandler({service:createPartnerService(partnerDb, {sendLoginInvitation:require("./clinic-partner-invitation").createClinicInvitationSender(),sendRejectionNotice:require("./clinic-partner-rejection-mail").createRejectionMailSender()})}) : null;
-const accountDatabase = createStore(firestore);
+async function getServerPlanPolicy(planType) {
+  return getPlanPolicy(planType, await getConfiguredPlanCatalog(firestore));
+}
+const accountDatabase = createStore(firestore, { getPolicy: getServerPlanPolicy });
+async function getServerPlanContext(uid) {
+  const [plan, catalog] = await Promise.all([
+    accountDatabase.plan(uid),
+    getConfiguredPlanCatalog(firestore)
+  ]);
+  return { plan, ...resolvePlanContext(plan, { catalog }) };
+}
 const clinicDatabase = createClinicStore(firestore);
 const clinicAdminDatabase = createClinicAdminStore(firestore);
 const inquiryDatabase = createInquiryStore(firestore);
 const imageService = createImageService({ historyStore: accountDatabase });
-const handleAccount = createAccountHandler({ getStore: () => accountDatabase, deleteImages: imageService.deleteHistories, saveWithImages: imageService.saveWithImages });
+const handleAccount = createAccountHandler({ getStore: () => accountDatabase, getPolicy: getServerPlanPolicy, deleteImages: imageService.deleteHistories, saveWithImages: imageService.saveWithImages });
 const handleAccountDelete = createAccountDeleteHandler({ getStore: () => accountDatabase });
 const handleClinics = createClinicHandler({ getStore: () => clinicDatabase });
 const handleClinicAdmin = createClinicAdminHandler({ getStore: () => clinicAdminDatabase });
@@ -47,6 +57,8 @@ const CLINIC_PARTNER_PUBLIC_FILES = Object.freeze([
   "/clinic-partner.js",
   "/clinic-partner-profile.js",
   "/clinic-partner-layout.css",
+  "/clinic-portal-demo.css",
+  "/clinic-booking-demo.css",
   "/clinic-partner-auth.js",
   "/clinic-postal-code.js",
   "/clinic-partner-email-link.js",
@@ -64,7 +76,6 @@ const CLINIC_PARTNER_PUBLIC_FILES = Object.freeze([
   "/clinic-partner-auth-demo.js",
 ]);
 const GEMINI_VIEW_DIRECTIONS = new Set(["front", "left45", "right45", "left90", "right90", "up", "down"]);
-const DIRECTIONAL_PLAN_TYPES = new Set(["trial", "monthly", "annual"]);
 const GEMINI_IMAGE_MIME_TYPES = new Set(["image/png", "image/jpeg", "image/webp"]);
 const mimeTypes = {
   ".html": "text/html; charset=utf-8",
@@ -79,8 +90,18 @@ const mimeTypes = {
 const server = http.createServer(async (request, response) => {
   try {
     if (/^\/api\/(?:partner|reservations)(?:\/|\?|$)/.test(request.url) || /^\/api\/admin\/clinic-partners(?:\/|\?|$)/.test(request.url)) {
-      if (!handlePartner) { sendJson(response, 503, {error:"確認用モードのため、予約・所属情報はサーバーへ保存しません。"}); return; }
-      const result=await handlePartner(request);sendJson(response,result.status,partnerSandboxId ? {...result.data, sandbox: true} : result.data);return;
+      if (!handlePartner) {
+        sendJson(response, 503, { error: "確認用モードのため、予約・所属情報はサーバーへ保存しません。" });
+        return;
+      }
+      const result = await handlePartner(request);
+      sendJson(response, result.status, partnerSandboxId ? { ...result.data, sandbox: true } : result.data);
+      return;
+    }
+    if (request.method === "GET" && request.url === "/clinic-portal-demo.html") {
+      response.writeHead(302, { Location: "/clinic-partner.html" });
+      response.end();
+      return;
     }
     if (imageService.matches(request.url)) {
       sendResult(response, await imageService.handle(request));
@@ -124,7 +145,7 @@ const server = http.createServer(async (request, response) => {
       }
       return;
     }
-    if (request.url === "/api/admin/plans" || request.url === "/api/admin/sales") {
+    if (request.url === "/api/admin/plans" || request.url.split("?")[0] === "/api/admin/sales") {
       const result = await handlePlanAdmin(request);
       sendJson(response, result.status, result.data);
       return;
@@ -193,9 +214,14 @@ const server = http.createServer(async (request, response) => {
       sendJson(response, 200, await authorize(request));
       return;
     }
-    if (request.method === "POST" && request.url === "/api/gemini-edit") {
+    if (request.method === "GET" && request.url === "/api/plan-catalog") {
       await authorize(request);
-      await handleGeminiEdit(request, response);
+      sendJson(response, 200, { plans: await getConfiguredPlanCatalog(firestore) });
+      return;
+    }
+    if (request.method === "POST" && request.url === "/api/gemini-edit") {
+      const auth = await authorize(request);
+      await handleGeminiEdit(request, response, auth);
       return;
     }
     if (request.method === "POST" && request.url === "/api/gemini-chat") {
@@ -219,7 +245,7 @@ server.listen(port, () => {
   console.log(`seikei_web_app is running at http://localhost:${server.address().port}`);
 });
 
-async function handleGeminiEdit(request, response) {
+async function handleGeminiEdit(request, response, auth) {
   if (!apiKey) {
     sendJson(response, 500, {
       error: "GEMINI_API_KEY が設定されていません。"
@@ -228,9 +254,10 @@ async function handleGeminiEdit(request, response) {
   }
 
   const body = await readJsonBody(request);
-  const planType = request.headers["x-meylon-plan"] || "free";
+  const planContext = await getServerPlanContext(auth.uid);
+  const policy = planContext.policy;
   const viewDirection = body.viewDirection || "front";
-  if (!new Set(["free", ...DIRECTIONAL_PLAN_TYPES]).has(planType)) {
+  if (!policy.directions.length) {
     sendJson(response, 400, { error: "プラン情報を確認できません。" });
     return;
   }
@@ -238,8 +265,8 @@ async function handleGeminiEdit(request, response) {
     sendJson(response, 400, { error: "生成方向を確認してください。" });
     return;
   }
-  if (planType === "free" && viewDirection !== "front") {
-    sendJson(response, 403, { error: "無料プランでは正面画像のみ生成できます。" });
+  if (!policy.directions.includes(viewDirection)) {
+    sendJson(response, 403, { error: "現在のプランではこの方向の画像を生成できません。" });
     return;
   }
   const image = parseDataUrl(body.image);
@@ -267,6 +294,25 @@ async function handleGeminiEdit(request, response) {
   const prompt = buildGeminiPrompt(body);
   const retryPrompt = buildGeminiPrompt(body, { compact: true });
   const aspectRatio = normalizeAspectRatio(body.aspectRatio);
+  const operationId = requestOperationId(body.operationId);
+  const period = usagePeriod(planContext.entitlementPlanType, planContext.plan);
+  const reservation = await accountDatabase.consumeSimulation(
+    auth.uid,
+    period,
+    policy.simulationLimit,
+    planContext.entitlementPlanType,
+    operationId,
+    policy.directions.length > 1,
+    viewDirection
+  );
+  if (!reservation.ok) {
+    if (reservation.missingFront) return sendJson(response, 409, { error: "先に正面の画像を生成してください。" });
+    sendJson(response, 429, { error: "今月のシミュレーション回数を使い切りました。", usage: reservation.usage });
+    return;
+  }
+  if (reservation.duplicate) return sendJson(response, 409, { error: "この操作は処理済みです。新しい操作として再実行してください。" });
+  const ownsReservation = !reservation.duplicate;
+  let generationSucceeded = false;
   const attempts = [
     { model: "gemini-3.1-flash-image", prompt },
     { model: "gemini-3.1-flash-image", prompt: retryPrompt },
@@ -274,53 +320,64 @@ async function handleGeminiEdit(request, response) {
   ];
   const errors = [];
 
-  for (const attempt of attempts) {
-    const result = await requestGeminiImage({
-      model: attempt.model,
-      prompt: attempt.prompt,
-      image,
-      referenceImages: scanReferences,
-      aspectRatio
-    });
-
-    if (result.ok) {
-      sendJson(response, 200, {
-        image: `data:${result.image.mime_type || "image/png"};base64,${result.image.data}`,
-        model: attempt.model
+  try {
+    for (const attempt of attempts) {
+      const result = await requestGeminiImage({
+        model: attempt.model,
+        prompt: attempt.prompt,
+        image,
+        referenceImages: scanReferences,
+        aspectRatio
       });
-      return;
+
+      if (result.ok) {
+        if (!await accountDatabase.finishSimulationDirection(auth.uid, period, operationId, viewDirection, true)) {
+          throw new Error("画像生成の操作状態を確認できませんでした。");
+        }
+        generationSucceeded = true;
+        sendJson(response, 200, {
+          image: `data:${result.image.mime_type || "image/png"};base64,${result.image.data}`,
+          model: attempt.model
+        });
+        return;
+      }
+
+      errors.push(result.error);
+
+      if (!shouldRetryGeminiError(result.status, result.error)) {
+        break;
+      }
     }
-
-    errors.push(result.error);
-
-    if (!shouldRetryGeminiError(result.status, result.error)) {
-      break;
+    sendJson(response, errors.at(-1)?.status || 502, {
+      error: errors.at(-1)?.message || "Gemini画像生成に失敗しました。",
+      detail: errors.map((error) => error.message).filter(Boolean).join(" / ")
+    });
+  } finally {
+    if (ownsReservation && !generationSucceeded) {
+      try {
+        if (reservation.directionOnly) await accountDatabase.finishSimulationDirection(auth.uid, period, operationId, viewDirection, false);
+        else await accountDatabase.refundSimulation(auth.uid, period, operationId);
+      } catch (error) {
+        console.error("Simulation usage refund failed", { uid: auth.uid, operationId, error: error?.message });
+      }
     }
   }
-
-  sendJson(response, errors.at(-1)?.status || 502, {
-    error: errors.at(-1)?.message || "Gemini画像生成に失敗しました。",
-    detail: errors.map((error) => error.message).filter(Boolean).join(" / ")
-  });
 }
 
-async function consumeServerChat(uid, planType) {
-  if (planType === "annual") return true;
-  if (planType !== "trial" && planType !== "monthly") return false;
-  const month = new Date().toISOString().slice(0, 7);
-  const usageRef = firestore.collection("chatUsage").doc(`${uid}_${planType}_${month}`);
-  return firestore.runTransaction(async (transaction) => {
-    const snapshot = await transaction.get(usageRef);
-    const used = Number(snapshot.exists ? snapshot.data()?.count : 0) || 0;
-    if (used >= 5) return false;
-    transaction.set(usageRef, { uid, planType, month, count: used + 1, updatedAt: new Date() }, { merge: true });
-    return true;
-  });
+function requestOperationId(value) {
+  if (value === undefined || value === null || value === "") {
+    return globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2, 18)}`;
+  }
+  const operationId = typeof value === "string" ? value.trim() : "";
+  if (!/^[a-zA-Z0-9_-]{16,80}$/.test(operationId)) throw Object.assign(new Error("操作IDが不正です。"), { status: 400 });
+  return operationId;
 }
 
 async function handleGeminiChat(request, response, auth) {
-  const planType = request.headers["x-meylon-plan"] || "free";
-  if (!canUseChat(planType, 0)) return sendJson(response, 403, { error: "チャット相談は有料プランまたは無料トライアルで利用できます。" });
+  const planContext = await getServerPlanContext(auth.uid);
+  const planType = planContext.entitlementPlanType;
+  const policy = planContext.policy;
+  if (policy.chatLimit !== Infinity && policy.chatLimit <= 0) return sendJson(response, 403, { error: "チャット相談は有料プランまたは無料トライアルで利用できます。" });
   if (!apiKey) return sendJson(response, 500, { error: "GEMINI_API_KEY が設定されていません。" });
   const body = await readJsonBody(request);
   const messages = Array.isArray(body.messages) ? body.messages.slice(-12) : [];
@@ -335,7 +392,13 @@ async function handleGeminiChat(request, response, auth) {
       return sendJson(response, 400, { error: "添付画像の形式が正しくありません。PNG・JPEG・WebPを使用してください。" });
     }
   }
-  if (!await consumeServerChat(auth.uid, planType)) return sendJson(response, 429, { error: "今月のチャット相談回数（5回）を使い切りました。" });
+  const operationId = requestOperationId(body.operationId);
+  const period = usagePeriod(planType, planContext.plan);
+  const reservation = await accountDatabase.consumeChat(auth.uid, period, policy.chatLimit, operationId);
+  if (!reservation.ok) return sendJson(response, 429, { error: `今月のチャット相談回数（${policy.chatLimit === Infinity ? "無制限" : policy.chatLimit + "回"}）を使い切りました。`, usage: reservation.usage });
+  if (reservation.duplicate) return sendJson(response, 409, { error: "この操作は処理済みです。新しい操作として再実行してください。" });
+  const ownsReservation = !reservation.duplicate;
+  let generationSucceeded = false;
   const prompt = [
     "あなたは美容医療・美容整形に関する情報整理を支援するチャットボットです。",
     "診断、治療の断定、効果の保証、緊急時の判断は行わず、医師への相談を促してください。",
@@ -371,10 +434,21 @@ async function handleGeminiChat(request, response, auth) {
     const texts = [];
     collectGeminiText(completed, texts);
     const message = texts.join("\n").trim();
-    return sendJson(response, 200, { message: message || "回答を生成できませんでした。もう一度お試しください。" });
+    if (!message) return sendJson(response, 502, { error: "回答を生成できませんでした。もう一度お試しください。" });
+    generationSucceeded = true;
+    return sendJson(response, 200, { message });
   } catch (error) {
     return sendJson(response, error.name === "AbortError" ? 504 : 502, { error: "チャット相談がタイムアウトしました。少し時間を置いて再試行してください。" });
-  } finally { clearTimeout(timeoutId); }
+  } finally {
+    clearTimeout(timeoutId);
+    if (ownsReservation && !generationSucceeded) {
+      try {
+        await accountDatabase.refundChat(auth.uid, period, operationId);
+      } catch (error) {
+        console.error("Chat usage refund failed", { uid: auth.uid, operationId, error: error?.message });
+      }
+    }
+  }
 }
 
 async function requestGeminiImage({ model, prompt, image, referenceImages = [], aspectRatio }) {
@@ -615,7 +689,8 @@ function buildGeminiPrompt(body, options = {}) {
     "This is a non-medical aesthetic visualization for a school demo, not a diagnosis or treatment recommendation.",
     genderGuide,
     "Keep the same person and realistic identity. Preserve the original camera distance, crop, framing, head size, hairstyle, clothes, lighting, and visible background. Keep the full head, hair, chin, neck, and the same amount of shoulders visible. For a directional view, change only the head direction requested below while keeping the framing consistent. Never zoom in, crop closer, enlarge the face, or cut off any part that was visible in the input.",
-    "The first uploaded image is the canonical generated front After image. Preserve its identity, hairstyle, skin tone, facial proportions, and every requested aesthetic change exactly; do not redesign the face for another view. Any following reference images are the user's silent multi-angle scan and must be used only to estimate the same person's head direction, visible contour, nose projection, lips, jawline, and proportions. Never copy their Before appearance over the canonical After image and never change the person.",
+    "The first uploaded image is the locked canonical generated front After image. For every non-front view, preserve this exact person's identity, hairstyle, skin tone, facial proportions, age, expression style, and every requested aesthetic change exactly; do not independently redesign or regenerate the face. Change only the requested head direction and the naturally visible perspective. Any following reference images are the user's silent multi-angle scan and must be used only to estimate the same person's head direction, visible contour, nose projection, lips, jawline, and proportions. Never copy their Before appearance over the canonical After image, never mix identities, and never change the person.",
+    "Directional consistency requirement: generate each direction as a controlled continuation of the canonical front After image. Keep the same facial landmarks, eye shape, nose shape, mouth shape, skin details, hair, lighting, background, crop, and overall facial design across all views. Do not create a new face merely because the requested angle changes.",
     viewDirectionGuide,
     "Preserve natural human anatomy and realistic skin texture.",
     "Make the result look like a realistic photograph: preserve visible depth in the nose bridge and tip, eyelids, brow ridge, cheekbones, lips, chin, and jawline. Use natural directional light, soft occlusion, and gentle cast shadows so the face reads as volumetric rather than a flat 2D overlay. Do not use an illustration, cartoon, plastic, or mannequin look.",
@@ -688,11 +763,9 @@ function serveStatic(request, response) {
   }
   const publicFiles = new Set([
     "/", "/index.html", "/login.html", "/home.html", "/home.js", "/home.css", "/app.html", "/mypage.html", "/mypage.js", "/mypage-model.js", "/mypage.css", "/style.css", "/script.js", "/auth-client.js", "/auth-core.js", "/login-page.js",
-    "/clinic-booking-demo.html", "/clinic-booking-demo.css", "/clinic-booking-demo.js", "/clinic-booking-demo-store.js", "/clinic-portal-bookings-demo.js",
     ...CLINIC_PARTNER_PUBLIC_FILES,
-    "/clinic-portal-demo.html", "/clinic-portal-demo.css", "/clinic-portal-demo.js",
     "/clinics.html", "/clinic-search.js", "/clinic-search.css", "/account-data.js", "/face-analysis.js", "/input-guard.js", "/simulation-adjustments.js", "/history.html", "/history-page.js", "/history-page.css", "/register.html", "/reset-password.html", "/help.html", "/help.js", "/help.css", "/admin-clinics.html", "/admin-clinics.js", "/admin-clinics.css", "/data/clinics.js", "/data/clinic-details.js", "/chat.css",
-    "/navigation.js", "/navigation.css", "/profile-edit.html", "/profile-edit.js", "/chat.html", "/chat.js", "/plans.html", "/plans.js", "/plan-policy.js", "/assets/scan-audio/start.mp3", "/assets/scan-audio/front.mp3", "/assets/scan-audio/left (2).mp3", "/assets/scan-audio/right (2).mp3", "/assets/scan-audio/up (2).mp3", "/assets/scan-audio/down.mp3", "/assets/scan-audio/retry.mp3", "/assets/scan-audio/move-closer.mp3", "/assets/scan-audio/move-away.mp3", "/assets/scan-audio/adjust-left.mp3", "/assets/scan-audio/adjust-right.mp3", "/assets/scan-audio/adjust-up.mp3", "/assets/scan-audio/adjust-down.mp3", "/admin/", "/admin/index.html", "/admin/plans.html", "/admin/plans.js", "/admin/sales.html", "/admin/sales.js", "/admin/clinics.html", "/admin/users.html", "/admin/users.js", "/admin/api-usage.html", "/admin/api-usage.js", "/admin/inquiries.html", "/admin/inquiries.js", "/admin/admin.js", "/admin/admin.css", "/admin/sidebar.js", logoFile, latestLogoFile
+    "/navigation.js", "/navigation.css", "/profile-edit.html", "/profile-edit.js", "/chat.html", "/chat.js", "/plans.html", "/plans.js", "/plan-policy.js", "/assets/scan-audio/start.mp3", "/assets/scan-audio/front.mp3", "/assets/scan-audio/left45.mp3", "/assets/scan-audio/left (2).mp3", "/assets/scan-audio/right45.mp3", "/assets/scan-audio/right (2).mp3", "/assets/scan-audio/up (2).mp3", "/assets/scan-audio/down.mp3", "/assets/scan-audio/retry.mp3", "/assets/scan-audio/move-closer.mp3", "/assets/scan-audio/move-away.mp3", "/assets/scan-audio/adjust-left.mp3", "/assets/scan-audio/adjust-right.mp3", "/assets/scan-audio/adjust-up.mp3", "/assets/scan-audio/adjust-down.mp3", "/admin/", "/admin/index.html", "/admin/plans.html", "/admin/plans.js", "/admin/sales.html", "/admin/sales.js", "/admin/clinics.html", "/admin/users.html", "/admin/users.js", "/admin/api-usage.html", "/admin/api-usage.js", "/admin/inquiries.html", "/admin/inquiries.js", "/admin/admin.js", "/admin/admin.css", "/admin/sidebar.js", logoFile, latestLogoFile
   ]);
   if (!publicFiles.has(urlPath)) {
     response.writeHead(404);

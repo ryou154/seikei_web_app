@@ -360,7 +360,7 @@ function createClinicAdminStore(db) {
 }
 
 function adminEmails() {
-  return new Set(String(process.env.CLINIC_ADMIN_EMAILS || process.env.AUTH_ALLOWED_EMAILS || "")
+  return new Set(String(process.env.CLINIC_ADMIN_EMAILS || "")
     .split(",").map((email) => email.trim().toLowerCase()).filter(Boolean));
 }
 

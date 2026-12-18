@@ -1,6 +1,6 @@
 const { Firestore } = require("@google-cloud/firestore");
 const { authorize } = require("./auth-server");
-const { getPlanPolicy, isPaidPlan, effectivePlanType } = require("./plan-policy");
+const { getPlanPolicy, resolvePlanContext, effectivePlanType } = require("./plan-policy");
 const PARTS = ["style", "eye", "nose", "face", "mouth", "forehead"];
 const FIELDS = ["gender", ...PARTS, "imageEngine", "budget", "downtime", "clinicPriority", "priority"];
 const DETAIL_OPTIONS = new Set([
@@ -25,6 +25,21 @@ const PREFECTURES = [
   "熊本県", "大分県", "宮崎県", "鹿児島県", "沖縄県"
 ];
 class InputError extends Error { constructor(message, status = 400) { super(message); this.status = status; } }
+function publicPlanContext(context) {
+  const policy = context.policy || {};
+  return {
+    displayPlanType: context.displayPlanType,
+    effectivePlanType: context.displayPlanType,
+    entitlementPlanType: context.entitlementPlanType,
+    policy: {
+      simulationLimit: policy.simulationLimit,
+      chatLimit: policy.chatLimit === Infinity ? "unlimited" : policy.chatLimit,
+      historyLimit: policy.historyLimit,
+      directions: Array.isArray(policy.directions) ? [...policy.directions] : [],
+      ads: policy.ads === true
+    }
+  };
+}
 function object(value) { return value !== null && typeof value === "object" && !Array.isArray(value); }
 function text(value, max) {
   if (typeof value !== "string" || value.length > max) throw new InputError(`入力文字数は${max}文字以内にしてください。`);
@@ -65,23 +80,29 @@ function normalizeProfile(input) {
 }
 function normalizePlan(input, previous = null, now = Date.now()) {
   if (!object(input)) throw new InputError("プランを選択してください。");
+  const previousType = effectivePlanType(previous, now);
+  const previousIsTrial = ["trial-monthly", "trial-annual"].includes(previousType);
   if (input.cancel !== undefined) {
     if (input.cancel !== true || !previous || effectivePlanType(previous, now) === "free") throw new InputError("解約できるプランがありません。");
     const trialEndsAt = previous.trialStartedAt ? Number(previous.trialStartedAt) + 30 * 24 * 60 * 60 * 1000 : 0;
-    const endsAt = effectivePlanType(previous, now) === "trial" && trialEndsAt ? trialEndsAt : previous.endsAt;
+    const endsAt = previousIsTrial && trialEndsAt ? trialEndsAt : previous.endsAt;
     return { ...previous, endsAt, cancelled: true, updatedAt: new Date(now).toISOString() };
   }
   if (!["free", "monthly", "annual"].includes(input.planType)) throw new InputError("プランを選択してください。");
   const planType = input.planType;
   const samePlan = previous?.planType === planType;
   if (planType === "free") return {
-    planType, startedAt: null, endsAt: null, trialStartedAt: previous?.trialStartedAt || null,
-    trialEndedAt: effectivePlanType(previous, now) === "trial" ? now : previous?.trialEndedAt || null,
+    planType, trialPlanType: previous?.trialPlanType || null, startedAt: null, endsAt: null, trialStartedAt: previous?.trialStartedAt || null,
+    trialEndedAt: previousIsTrial ? now : previous?.trialEndedAt || null,
     cancelled: false, updatedAt: new Date(now).toISOString()
   };
   const keepCurrentTerm = samePlan && Number(previous?.endsAt) > now;
   return {
     planType,
+    // The selected plan is also the trial's entitlement basis. Keeping the
+    // previous monthly/annual value here makes the card tag disagree with
+    // the displayed selected plan after a test switch.
+    trialPlanType: planType,
     startedAt: keepCurrentTerm ? previous.startedAt : now,
     endsAt: keepCurrentTerm ? previous.endsAt : now + (planType === "annual" ? 365 : 30) * 24 * 60 * 60 * 1000,
     trialStartedAt: previous?.trialStartedAt || now,
@@ -167,7 +188,7 @@ function validId(id) {
   if (typeof id !== "string" || !/^[a-zA-Z0-9-]{16,64}$/.test(id)) throw new InputError("履歴IDが不正です。");
   return id;
 }
-function createStore(db) {
+function createStore(db, { getPolicy = getPlanPolicy } = {}) {
   function ref(uid, name) {
     if (typeof uid !== "string" || !uid || uid.includes("/")) throw new InputError("利用者IDが不正です。");
     return db.collection("users").doc(uid).collection("private").doc(name);
@@ -184,30 +205,60 @@ function createStore(db) {
       await ref(uid, "subscription").set({ schemaVersion: 1, plan });
       return plan;
     },
+    async deletePlanAndUsage(uid) {
+      const batch = db.batch();
+      batch.delete(ref(uid, "subscription"));
+      batch.delete(ref(uid, "usage"));
+      await batch.commit();
+    },
     async usage(uid, period) {
       const record = (await ref(uid, "usage").get()).data() || {};
       return { ...(record.periods?.[period] || {}), bonusSimulations: Number(record.bonusSimulations) || 0 };
     },
-    async consumeSimulation(uid, period, limit, planType, operationId) {
+    async consumeSimulation(uid, period, limit, planType, operationId, allowBonus = null, direction = null) {
       const target = ref(uid, "usage");
       return db.runTransaction(async (tx) => {
         const record = (await tx.get(target)).data() || {};
         const periods = record.periods || {};
         const current = periods[period] || { simulations: 0, chats: 0 };
         const operations = current.operations || {};
-        if (operations[operationId]) return { ok: true, duplicate: true, usage: { ...current, bonusSimulations: Number(record.bonusSimulations) || 0 } };
+        if (operations[operationId]) {
+          const operation = operations[operationId];
+          if (direction && direction !== "front" && operation.directions?.front === "complete" && !operation.directions[direction]) {
+            const next = { ...current, operations: { ...operations, [operationId]: { ...operation, directions: { ...operation.directions, [direction]: "pending" } } } };
+            tx.set(target, { ...record, periods: { ...periods, [period]: next } });
+            return { ok: true, directionOnly: true };
+          }
+          return { ok: true, duplicate: true, usage: { ...current, bonusSimulations: Number(record.bonusSimulations) || 0 } };
+        }
+        if (direction && direction !== "front") return { ok: false, missingFront: true };
         let bonusSimulations = Number(record.bonusSimulations) || 0;
         let simulations = Number(current.simulations) || 0;
         let consumedBonus = false;
         if (simulations < limit) simulations += 1;
-        else if (isPaidPlan(planType) && bonusSimulations > 0) { bonusSimulations -= 1; consumedBonus = true; }
+        else if ((allowBonus === null ? (await getPolicy(planType)).directions.length > 1 : allowBonus) && bonusSimulations > 0) { bonusSimulations -= 1; consumedBonus = true; }
         else return { ok: false, usage: { ...current, bonusSimulations } };
-        const nextOperations = { ...operations, [operationId]: { consumedBonus, at: Date.now() } };
+        const nextOperations = { ...operations, [operationId]: { consumedBonus, at: Date.now(), ...(direction ? { directions: { front: "pending" } } : {}) } };
         for (const oldId of Object.keys(nextOperations).slice(0, Math.max(0, Object.keys(nextOperations).length - 100))) delete nextOperations[oldId];
         const next = { ...current, simulations, operations: nextOperations };
         periods[period] = next;
-        tx.set(target, { schemaVersion: 1, periods, bonusSimulations });
+        tx.set(target, { ...record, schemaVersion: 1, periods, bonusSimulations });
         return { ok: true, usage: { ...next, bonusSimulations } };
+      });
+    },
+    async finishSimulationDirection(uid, period, operationId, direction, success) {
+      const target = ref(uid, "usage");
+      return db.runTransaction(async (tx) => {
+        const record = (await tx.get(target)).data() || {};
+        const current = record.periods?.[period];
+        const operation = current?.operations?.[operationId];
+        if (operation?.directions?.[direction] !== "pending") return false;
+        const directions = { ...operation.directions };
+        if (success) directions[direction] = "complete";
+        else delete directions[direction];
+        const next = { ...current, operations: { ...current.operations, [operationId]: { ...operation, directions } } };
+        tx.set(target, { ...record, periods: { ...record.periods, [period]: next } });
+        return true;
       });
     },
     async refundSimulation(uid, period, operationId) {
@@ -222,6 +273,40 @@ function createStore(db) {
         const bonusSimulations = (Number(record.bonusSimulations) || 0) + (operation.consumedBonus ? 1 : 0);
         const next = { ...current, simulations: Math.max(0, (Number(current.simulations) || 0) - (operation.consumedBonus ? 0 : 1)), operations };
         tx.set(target, { ...record, periods: { ...record.periods, [period]: next }, bonusSimulations });
+        return true;
+      });
+    },
+    async consumeChat(uid, period, limit, operationId) {
+      const target = ref(uid, "usage");
+      return db.runTransaction(async (tx) => {
+        const record = (await tx.get(target)).data() || {};
+        const periods = record.periods || {};
+        const current = periods[period] || { simulations: 0, chats: 0 };
+        const chatOperations = current.chatOperations || {};
+        if (chatOperations[operationId]) return { ok: true, duplicate: true, usage: { ...current, bonusSimulations: Number(record.bonusSimulations) || 0 } };
+        const chats = Number(current.chats) || 0;
+        if (limit !== Infinity && (!Number.isInteger(limit) || limit <= 0 || chats >= limit)) {
+          return { ok: false, usage: { ...current, chats, bonusSimulations: Number(record.bonusSimulations) || 0 } };
+        }
+        const nextChatOperations = { ...chatOperations, [operationId]: { at: Date.now() } };
+        for (const oldId of Object.keys(nextChatOperations).slice(0, Math.max(0, Object.keys(nextChatOperations).length - 100))) delete nextChatOperations[oldId];
+        const next = { ...current, chats: chats + 1, chatOperations: nextChatOperations };
+        periods[period] = next;
+        tx.set(target, { ...record, schemaVersion: 1, periods });
+        return { ok: true, usage: { ...next, bonusSimulations: Number(record.bonusSimulations) || 0 } };
+      });
+    },
+    async refundChat(uid, period, operationId) {
+      const target = ref(uid, "usage");
+      return db.runTransaction(async (tx) => {
+        const record = (await tx.get(target)).data() || {};
+        const current = record.periods?.[period];
+        const operation = current?.chatOperations?.[operationId];
+        if (!operation) return false;
+        const chatOperations = { ...current.chatOperations };
+        delete chatOperations[operationId];
+        const next = { ...current, chats: Math.max(0, (Number(current.chats) || 0) - 1), chatOperations };
+        tx.set(target, { ...record, periods: { ...record.periods, [period]: next } });
         return true;
       });
     },
@@ -286,9 +371,13 @@ function createStore(db) {
   };
 }
 const { readJson: readBody } = require("./json-body");
-function createAccountHandler({ authenticate = authorize, getStore, deleteImages = async () => {}, saveWithImages } = {}) {
+function createAccountHandler({ authenticate = authorize, getStore, deleteImages = async () => {}, saveWithImages, getPolicy = getPlanPolicy } = {}) {
   let store;
   getStore ||= () => (store ||= createStore(new Firestore({ projectId: process.env.FIREBASE_PROJECT_ID, databaseId: "(default)" })));
+  async function storedPlanContext(plan, now = Date.now()) {
+    const context = resolvePlanContext(plan, { now, getPolicy });
+    return { ...context, policy: await context.policy };
+  }
   return async (request) => {
     try {
       const access = await authenticate(request);
@@ -315,36 +404,28 @@ function createAccountHandler({ authenticate = authorize, getStore, deleteImages
       if (resource === "plan") {
         if (id || method === "DELETE") return { status: 405, data: { error: "Method not allowed" } };
         const previous = await database.plan(uid);
-        if (method === "GET") return { status: 200, data: { plan: previous, effectivePlanType: effectivePlanType(previous) } };
+        if (method === "GET") {
+          const context = await storedPlanContext(previous);
+          return { status: 200, data: { plan: previous, ...publicPlanContext(context) } };
+        }
         const plan = normalizePlan(payload, previous);
         await database.savePlan(uid, plan);
-        return { status: 200, data: { plan, effectivePlanType: effectivePlanType(plan) } };
+        const context = await storedPlanContext(plan);
+        return { status: 200, data: { plan, ...publicPlanContext(context) } };
       }
       if (resource === "usage") {
         if (id || method === "DELETE") return { status: 405, data: { error: "Method not allowed" } };
         const plan = await database.plan(uid);
-        const planType = effectivePlanType(plan);
-        const policy = getPlanPolicy(planType);
+        const context = await storedPlanContext(plan);
+        const planType = context.entitlementPlanType;
+        const policy = context.policy;
         const period = usagePeriod(planType, plan);
-        if (method === "GET") return { status: 200, data: { usage: await database.usage(uid, period), planType, period, limit: policy.simulationLimit } };
-        if (payload.action === "consumeSimulation") {
-          const operationId = text(payload.operationId, 80);
-          if (!/^[a-zA-Z0-9_-]{16,80}$/.test(operationId)) throw new InputError("操作IDが不正です。");
-          const result = await database.consumeSimulation(uid, period, policy.simulationLimit, planType, operationId);
-          return result.ok ? { status: 200, data: { usage: result.usage, period, duplicate: Boolean(result.duplicate) } } : { status: 429, data: { error: "今月のシミュレーション回数を使い切りました。", usage: result.usage } };
-        }
-        if (payload.action === "refundSimulation") {
-          const operationId = text(payload.operationId, 80);
-          const refundPeriod = text(payload.period, 32);
-          if (!/^[0-9]{4}-[0-9]{2}(?:-[0-9]{2}:[0-9]+)?$/.test(refundPeriod)) throw new InputError("利用期間が不正です。");
-          return { status: 200, data: { refunded: await database.refundSimulation(uid, refundPeriod, operationId) } };
-        }
+        if (method === "GET") return { status: 200, data: { usage: await database.usage(uid, period), ...publicPlanContext(context), planType, period, limit: policy.simulationLimit } };
         if (payload.action === "addTestTopup") {
-          if (!isPaidPlan(planType)) throw new InputError("追加シミュレーションは有料プランで利用できます。", 403);
           return { status: 200, data: { bonusSimulations: await database.addBonusSimulations(uid, 15), testOnly: true } };
         }
         if (payload.action === "migrateLegacyTopup") {
-          if (!isPaidPlan(planType)) throw new InputError("追加回数の引き継ぎには有料プランが必要です。", 403);
+          if (policy.directions.length <= 1) throw new InputError("追加回数の引き継ぎには有料プランが必要です。", 403);
           const count = Number(payload.count);
           if (!Number.isSafeInteger(count) || count < 0 || count > 1000) throw new InputError("引き継ぎ回数が不正です。");
           return { status: 200, data: await database.migrateLegacyBonusSimulations(uid, count) };
@@ -364,8 +445,8 @@ function createAccountHandler({ authenticate = authorize, getStore, deleteImages
         return { status: 200, data: { settings: null } };
       }
       let entries;
-      const planType = effectivePlanType(await database.plan(uid));
-      const historyLimit = getPlanPolicy(planType).historyLimit;
+      const context = await storedPlanContext(await database.plan(uid));
+      const historyLimit = context.policy.historyLimit;
       if (method === "GET") {
         entries = (await database.history(uid)).slice(0, historyLimit);
       } else if (method === "PUT") {

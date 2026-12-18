@@ -8,7 +8,7 @@ const {
   validAdminClinicId
 } = require("../clinic-admin");
 
-process.env.AUTH_ALLOWED_EMAILS = "admin@example.com,member@example.com";
+process.env.CLINIC_ADMIN_EMAILS = "admin@example.com,member@example.com";
 
 test("admin candidate IDs accept Google Place IDs up to 200 characters", () => {
   const id = `place_${"a".repeat(194)}`;
