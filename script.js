@@ -1920,17 +1920,15 @@ function renderDirectionalAfterViewer(container, frontImage, result, generated =
         </div>
       </div>
     </div>`;
-  if (!isPaidPlan()) {
-    container.querySelector(".directional-after-controls")?.remove();
-    container.querySelector(".directional-after-status").textContent = "無料プラン：正面のAfter画像";
-  }
-
   const image = container.querySelector(".directional-after-image");
   const status = container.querySelector(".directional-after-status");
   const tabs = container.querySelectorAll(".directional-after-tab");
   const allowedDirections = new Set(hasGuidedScan ? getSimulationDirections() : ["front"]);
   tabs.forEach((tab) => { if (!allowedDirections.has(tab.dataset.direction)) tab.remove(); });
-  if (allowedDirections.size <= 1) {
+  // Direction buttons are a result of a completed guided scan, not of the
+  // plan label alone. A free-plan scan still has only the front direction,
+  // while paid/trial scans retain all directions returned by the server policy.
+  if (!hasGuidedScan || allowedDirections.size <= 1) {
     container.querySelector(".directional-after-controls")?.remove();
     container.querySelector(".directional-after-status").textContent = "正面のAfter画像";
   }

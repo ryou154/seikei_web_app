@@ -29,6 +29,11 @@ before(async () => {
   });
 });
 after(() => child?.kill());
+test("the shared profile avatar module is served as JavaScript", async () => {
+  const response = await fetch(base + "/profile-avatar.js");
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get("content-type"), /javascript/);
+});
 test("removed 3D model pages and reconstruction routes are unavailable", async () => {
   for (const route of ["/face-3d-lab.html", "/face-3d-viewer.js", "/face-3d-model.js", "/face-3d-canonical.js", "/continuous-face-scan.js", "/face-reconstruction.html", "/api/face-reconstruction/capabilities", "/vendor/three.module.js"]) {
     assert.equal((await fetch(base + route)).status, 404, route);
@@ -48,6 +53,21 @@ test("session and image generation reject unauthenticated requests", async () =>
   assert.equal(response.status, 401);
   assert.match((await response.json()).error, /ログイン/);
 });
+test("verification UI is available on both auth pages and does not expose the mailer", async () => {
+  for (const page of ["login.html", "register.html"]) {
+    const body = await (await fetch(base + "/" + page)).text();
+    assert.doesNotMatch(body, /チームで登録/);
+    for (const id of ["verification-paste", "verification-send", "verification-check", "logout"]) {
+      assert.equal(body.split('id="' + id + '"').length, 2);
+    }
+  }
+  const action = await fetch(base + "/verify-email.html?mode=verifyEmail&oobCode=test");
+  assert.equal(action.status, 200);
+  assert.equal(action.headers.get("cache-control"), "no-store");
+  assert.match(await action.text(), /name="referrer" content="no-referrer"/);
+  assert.equal((await fetch(base + "/verify-email.js")).status, 200);
+  assert.equal((await fetch(base + "/verification-mail.js")).status, 404);
+});
 test("forged bearer tokens cannot invoke image generation", async () => {
   const response = await fetch(`${base}/api/gemini-edit`, { method: "POST", headers: { Authorization: "Bearer forged" } });
   assert.equal(response.status, 401);
@@ -59,6 +79,9 @@ test("history read, save and deletion reject missing or forged authentication ov
       ["GET", "/api/session"],
       ["GET", "/api/account/history"],
       ["GET", "/api/account/profile"],
+      ["GET", "/api/account/avatar"],
+      ["PUT", "/api/account/avatar"],
+      ["DELETE", "/api/account/avatar"],
       ["GET", "/api/clinics"],
       ["GET", "/api/clinics/clinic-test"],
       ["GET", "/api/admin/session"],

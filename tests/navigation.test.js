@@ -92,3 +92,31 @@ test("navigation keeps the menu still, slides page content and resets scroll for
   assert.equal(slides.length, before, "reduced motion disables sliding");
   assert.ok(focusCount > 0);
 });
+
+test("avatar sync works without local storage and ignores late responses from another user", async t => {
+  const { avatarSource, refreshAvatar, clearAvatarState } = await import("../profile-avatar.js");
+  const auth = { uid: "first", photoURL: "https://example.com/first.png" };
+  const events = [];
+  global.window = { AppAuth: auth, dispatchEvent: event => events.push(event.type) };
+  t.after(() => { clearAvatarState(); delete global.window; });
+  assert.equal(avatarSource(auth), auth.photoURL);
+  let finish;
+  auth.fetch = async () => new Promise(resolve => { finish = resolve; });
+  const pending = refreshAvatar();
+  auth.uid = "second";
+  auth.photoURL = "";
+  const response = avatar => ({ ok: true, json: async () => ({ avatar, initialized: true }) });
+  const second = "data:image/png;base64,c2Vjb25k";
+  auth.fetch = async () => response(second);
+  await refreshAvatar();
+  finish(response("data:image/png;base64,Zmlyc3Q="));
+  await pending;
+  assert.deepEqual(events, ["profile-updated"]);
+  assert.equal(avatarSource(auth), second);
+  auth.fetch = async () => ({ ok: false });
+  await assert.rejects(refreshAvatar());
+  assert.equal(avatarSource(auth), second);
+  auth.fetch = async () => response(null);
+  await refreshAvatar();
+  assert.equal(avatarSource(auth), "");
+});
