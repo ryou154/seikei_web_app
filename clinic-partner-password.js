@@ -18,6 +18,7 @@ async function confirmChange(uid, v) {
 async function start() {
   const uid = window.AppAuth?.uid;
   if (!uid) return;
+  if (owner === uid && !$("password-controls").disabled) return;
   owner = uid;
   const v = ++version;
   try {
@@ -28,21 +29,23 @@ async function start() {
       location.replace("clinic-partner-register.html");
       return;
     }
-    if (!proofRequired && !fromEmailLink) {
+    if (proofRequired) {
+      try {
+        await api("/api/partner/password/complete", { method: "POST" });
+        if (!current(uid, v)) return;
+        proofRequired = false;
+      } catch (e) {
+        if (!current(uid, v)) return;
+        if (e.status !== 428) throw e;
+      }
+    }
+    if (!proofRequired && result.application) {
       location.replace("clinic-partner.html");
       return;
     }
     $("auth-status").textContent = "";
     $("password-account").textContent = window.AppAuth.email;
     $("password-controls").disabled = false;
-    if (fromEmailLink) return;
-    try {
-      await confirmChange(uid, v);
-    } catch (e) {
-      if (current(uid, v) && e.status !== 428)
-        $("password-error").textContent =
-          "変更状況の確認に失敗しました。時間をおいて再試行してください。";
-    }
   } catch (e) {
     if (current(uid, v)) $("auth-status").textContent = e.message;
   }

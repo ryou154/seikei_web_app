@@ -5,3 +5,12 @@
 @media(max-width:760px){.real-partner-page .booking-user-header{padding:18px 16px}.real-partner-page .brand{font-size:22px;padding:0}.real-partner-main{padding:20px 16px}.real-partner-main .page-heading h1{font-size:23px}.service-editor-row{grid-template-columns:minmax(0,1fr) 85px 35px;gap:7px}.service-editor-row input,.service-editor-row select{font-size:16px}.real-partner-main .patient-row{flex-wrap:wrap}}
 
 .postal-search-row{display:flex;align-items:stretch;gap:8px;margin-top:8px}.postal-search-row input{flex:1;min-width:0;margin:0}.postal-search-row .button{flex-shrink:0;white-space:nowrap;margin:0;padding:10px 14px}.postal-search-status{font-size:12px;line-height:1.7;color:#386274;margin:8px 0}.postal-search-status:empty{display:none}.postal-credit{font-size:10px;color:#6b818b;margin:8px 0 20px}.postal-credit a{color:inherit;text-underline-offset:3px}
+label.no-website-option { display: flex; align-items: center; gap: 10px; }
+label.no-website-option input[type="checkbox"] { width: 18px; min-height: 18px; margin: 0; flex: 0 0 auto; }
+.application-terms{margin-top:24px;border:1px solid #d7e2e6;border-radius:8px;background:#f7fbfc;font-size:12px;line-height:1.9;overflow-wrap:anywhere}
+.application-terms>h3{padding:16px;margin:0;font-size:14px;font-weight:bold;color:#153e4c}
+.application-terms-body{padding:0 16px 18px;max-height:420px;overflow-y:auto}
+.application-terms-body:focus-visible{outline:2px solid #167e82;outline-offset:-3px}
+.application-terms-body h3{font-size:14px;margin:22px 0 8px}
+.application-terms-body p{margin:8px 0}
+.terms-draft-note{padding:12px;background:#fff2dc;border-radius:6px}

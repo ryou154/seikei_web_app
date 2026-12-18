@@ -15,6 +15,7 @@
   let currentCandidates = [];
   let busy = false;
   let initialized = false;
+  let nextClinicCursor = '';
 
   function lines(value) {
     return String(value || "").split(/\r?\n/).map((item) => item.trim()).filter(Boolean);
@@ -56,7 +57,7 @@
     if (!currentCandidates.length) {
       const empty = document.createElement("p");
       empty.className = "editor-empty";
-      empty.textContent = "選択した都道府県に公開済みのクリニックがありません。";
+      empty.textContent = "選択した条件のクリニックがありません。";
       list.append(empty);
     }
     for (const clinic of currentCandidates) {
@@ -81,6 +82,7 @@
   function populatePrefectures() {
     const select = byId("published-prefecture");
     select.replaceChildren();
+    const all=document.createElement('option');all.value='';all.textContent='すべての都道府県';select.append(all);
     for (const prefecture of PREFECTURES) {
       const option = document.createElement("option");
       option.value = prefecture;
@@ -159,29 +161,26 @@
     }
   }
 
-  async function loadCandidates({ reset = false } = {}) {
+  async function loadCandidates({ reset = false, append = false } = {}) {
     if (busy) return;
     busy = true;
     if (reset) {
+      nextClinicCursor = '';
       currentClinicId = "";
       currentDetectedData = null;
     }
     const prefectures = selectedPrefectures();
-    if (!prefectures.length) {
-      currentCandidates = [];
-      busy = false;
-      setStatus(byId("candidate-status"), "表示する都道府県を1件以上選択してください。");
-      renderCandidates();
-      return;
-    }
     renderCandidates();
-    setStatus(byId("candidate-status"), "保存済みの公開クリニックを読み込んでいます…");
+    setStatus(byId("candidate-status"), "公開済みクリニックを読み込んでいます…");
     try {
-      const params = new URLSearchParams({ status: "published", limit: String(PAGE_SIZE) });
+      const params = new URLSearchParams({ status: 'published', limit: String(PAGE_SIZE) });
+      if(append && nextClinicCursor) params.set('cursor',nextClinicCursor);
       for (const prefecture of prefectures) params.append("prefecture", prefecture);
       const data = await api(`/api/admin/clinics?${params}`);
-      currentCandidates = data.clinics || [];
-      setStatus(byId("candidate-status"), `${prefectures[0]}の公開済みクリニックを${currentCandidates.length}件表示しています。`);
+      currentCandidates = append ? [...currentCandidates,...(data.clinics || [])] : data.clinics || [];
+      nextClinicCursor=data.nextCursor || '';
+      byId('more-clinics').hidden=!nextClinicCursor;
+      setStatus(byId("candidate-status"), `${prefectures[0] || '全国'}の公開済みクリニックを${currentCandidates.length}件表示しています。`);
     } catch (error) {
       currentCandidates = [];
       setStatus(byId("candidate-status"), error.message, true);
@@ -452,6 +451,20 @@
     }
     content.hidden = false;
     populatePrefectures();
+    byId('more-clinics').addEventListener('click',()=>void loadCandidates({append:true}));
+    byId('delete-clinic').addEventListener('click',async()=>{
+      if(!currentClinicId || busy) return;
+      if(!confirm('このクリニックを削除しますか？検索への掲載と新規予約を停止します。既存予約・施術記録は保持します。')) return;
+      busy=true;
+      try {
+        await api('/api/admin/clinics/'+encodeURIComponent(currentClinicId),{method:'DELETE',body:JSON.stringify({confirmation:'削除'})});
+        byId('clinic-editor').hidden=true;byId('editor-empty').hidden=false;
+        currentClinicId='';currentDetectedData=null;busy=false;
+        await loadCandidates({reset:true});
+        setStatus(byId('candidate-status'),'クリニックを削除しました。');
+      } catch(error) {setStatus(byId('editor-status'),error.message,true);}
+      finally {busy=false;renderCandidates();}
+    });
     byId("published-prefecture").addEventListener("change", () => void loadCandidates({ reset: true }));
     byId("update-nationwide-clinics").addEventListener("click", () => void updateNationwideClinics());
     byId("extract-selected-clinic").addEventListener("click", () => void extractSelectedClinic());

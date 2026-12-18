@@ -41,6 +41,15 @@ function clearPasswords() {
   ))
     input.value = "";
 }
+function syncWebsiteSelection(form) {
+  if (!form?.elements.noWebsite || !form.elements.officialUrl) return;
+  const noWebsite=form.elements.noWebsite.checked;
+  form.elements.officialUrl.disabled=noWebsite;
+  form.elements.officialUrl.required=!noWebsite;
+}
+const registrationForm=$("partner-register-form");
+registrationForm?.elements.noWebsite?.addEventListener("change",()=>syncWebsiteSelection(registrationForm));
+syncWebsiteSelection(registrationForm);
 function renderAccount() {
   const user = auth()?.currentUser;
   if (!user) return;
@@ -56,8 +65,11 @@ function renderAccount() {
     try {
       const draft = JSON.parse(sessionStorage.getItem(draftKey) || "null");
       if (draft?.uid === user.uid)
-        for (const [k, v] of Object.entries(draft.application))
-          if (form.elements.namedItem(k)) form.elements.namedItem(k).value = v;
+        for (const [k, v] of Object.entries(draft.application)) {
+          const input=form.elements.namedItem(k);
+          if(input) { if(k === "noWebsite")input.checked=v === true;else input.value=v; }
+        }
+      syncWebsiteSelection(form);
     } catch {}
   }
 }
@@ -95,7 +107,8 @@ async function applySaved() {
       streetAddress: form.elements.streetAddress.value,
       buildingName: form.elements.buildingName.value,
       postalCode: form.elements.postalCode.value,
-      officialUrl: form.elements.officialUrl.value,
+      officialUrl: form.elements.noWebsite?.checked ? "" : form.elements.officialUrl.value,
+      noWebsite: form.elements.noWebsite?.checked === true,
       phone: form.elements.phone.value,
       name: form.elements.name.value,
     },
@@ -205,7 +218,8 @@ $("partner-register-form")?.addEventListener("submit", async (event) => {
           streetAddress: form.elements.streetAddress.value,
           buildingName: form.elements.buildingName.value,
           postalCode: form.elements.postalCode.value,
-          officialUrl: form.elements.officialUrl.value,
+          officialUrl: form.elements.noWebsite?.checked ? "" : form.elements.officialUrl.value,
+      noWebsite: form.elements.noWebsite?.checked === true,
           phone: form.elements.phone.value,
           name: form.elements.name.value,
         },

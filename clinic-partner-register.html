@@ -6,7 +6,7 @@
     <title>クリニック新規登録 | MEYLON</title>
     <link rel="stylesheet" href="clinic-portal-demo.css" />
     <link rel="stylesheet" href="clinic-partner-auth-demo.css" />
-    <script type="module" src="clinic-partner-auth.js"></script>
+    <script type="module" src="clinic-partner-application.js"></script>
     <script type="module" src="clinic-postal-code.js"></script>
   </head>
   <body
@@ -26,8 +26,8 @@
           <li>
             <span>01</span>
             <div>
-              <b>アカウント登録・メール確認</b
-              ><small>確認メールで本人のメールアドレスを確認</small>
+              <b>クリニックの利用申請</b
+              ><small>ログインせずに申請情報を送信</small>
             </div>
           </li>
           <li>
@@ -56,7 +56,7 @@
         <p class="eyebrow">CREATE YOUR ACCOUNT</p>
         <h2>クリニックの新規登録</h2>
         <p class="auth-description">
-          アカウントを作成し、クリニックの利用を申請します。
+          ログインせずにクリニックの利用申請を送信できます。承認後にログイン用の案内メールをお送りします。
         </p>
         <p id="auth-status" role="status">登録機能を読み込んでいます…</p>
         <div id="current-account" class="auth-demo-note" hidden="">
@@ -156,22 +156,10 @@
                 >zipcloud</a
               >
             </p>
-            <label
-              >公式サイトURL<input
-                name="officialUrl"
-                type="url"
-                required=""
-                maxlength="500"
-                placeholder="https://"
-                autocomplete="url" /></label
-            ><label
-              >クリニックの電話番号<input
-                name="phone"
-                type="tel"
-                required=""
-                maxlength="30"
-                autocomplete="tel"
-            /></label>
+            <label>公式サイトURL<input name="officialUrl" type="url" required maxlength="500" placeholder="https://" autocomplete="url" /></label>
+            <label class="no-website-option"><input name="noWebsite" type="checkbox" />公式サイトなし</label>
+            <p class="auth-footnote">公式サイトがない場合は「公式サイトなし」を選択してください。URL未入力で申請できます。</p>
+            <label>クリニックの電話番号<input name="phone" type="tel" required maxlength="30" autocomplete="tel" /></label>
             <p class="auth-section-label">02　担当者情報</p>
             <label
               >担当者名<input
@@ -188,9 +176,33 @@
                 autocomplete="username"
             /></label>
 
+            <section class="application-terms" id="application-terms" aria-labelledby="application-terms-title">
+              <h3 id="application-terms-title">クリニック利用規約・個人情報の取り扱い（案）</h3>
+              <div class="application-terms-body" role="region" aria-labelledby="application-terms-title" tabindex="0">
+                <p class="terms-draft-note"><strong>確認用環境の規約案です。</strong>保存期間・委託先等は確認中です。申請する場合は、以下の利用規約・個人情報の取り扱いを確認し、同意してください。</p>
+                <p>文書番号：clinic-application-draft-2026-12-17</p>
+                <h3>1. 利用申請と承認</h3>
+                <p>本規約は、MEYLONのクリニック担当者向け機能の申請・利用を対象とします。申請者は、当該クリニックを代表し、または申請する権限を持つ担当者として、正確な情報を届け出てください。申請の送信だけでは利用開始にならず、運営者による所属確認と承認が必要です。内容の不備、所属の確認ができない場合、虚偽・重複申請等の場合は、補足確認または申請の却下を行うことがあります。</p>
+                <h3>2. 取得する情報と利用目的</h3>
+                <p>クリニック名、住所、郵便番号、電話番号、公式サイトURLまたはサイトの有無、担当者名、メールアドレス、申請内容、審査結果・理由、案内メールの送信状況を取り扱います。所属・連絡先の確認、申請審査、承認・却下と再申請の案内、アカウント管理、お問い合わせ対応、不正利用の防止のために利用します。登録メールアドレスには審査結果やログインの案内を送信します。</p>
+                <h3>3. 公式サイトの情報取得と検索への掲載</h3>
+                <p>公式サイトURLがある場合、公開されている基本情報、施術名・部位・料金・料金条件・リスク、診療時間、医師情報等を取得し、登録候補として担当者画面へ反映します。取得内容には欠落や誤りが生じる場合があるため、担当者が確認・修正してください。サイトがない場合は手入力できます。申請しただけでは検索に掲載されません。承認後、必須情報をそろえて保存すると、クリニックの基本情報や施術・料金等が検索に掲載されます。担当者の氏名、申請用メールアドレス、審査内容は公開用情報として扱いません。</p>
+                <h3>4. 予約者情報・施術歴の取り扱い</h3>
+                <p>承認後に取り扱う予約者の氏名、連絡先、予約日時、共有された施術歴等は、当該クリニックにおける予約対応・診療に必要な範囲で取り扱ってください。閲覧権限のない人への共有、目的外利用、無断での広告配信、不要な複製や持ち出しを禁止します。施術歴等は特に慎重に取り扱い、本人の共有設定・同意範囲を確認してください。担当者が退職・異動した場合は、速やかに権限の変更を申し出てください。</p>
+                <h3>5. 安全管理・委託・第三者提供</h3>
+                <p>運営者は、アクセス権限の管理等により情報の漏えい・滅失・毀損の防止に取り組みます。申請処理、認証、保存、メール配信等に必要な範囲で外部サービスへ業務を委託する場合があります。委託に際しては必要な情報に限定し、委託先の管理状況を確認します。本人の同意がある場合、法令に基づく場合等を除き、個人データを第三者に提供しません。外国の事業者・設備で取り扱う場合は、実際の構成を確認し、必要な説明・措置を講じます。</p>
+                <h3>6. 保存期間・訂正・削除等</h3>
+                <p>申請・審査・利用の記録は、審査、契約管理、不正防止、紛争対応に必要な期間保存し、不要になった情報は削除等を行います。却下した申請についても再申請への対応等に必要な範囲で記録を保持します。具体的な保存期間・削除手順は正式版で明示します。開示、訂正、利用停止、削除等の申し出は、本人確認の上、法令に従って対応します。削除の申し出があっても、法令上または紛争対応上必要な記録を保持する場合があります。</p>
+                <h3>7. 担当者の責任・利用停止</h3>
+                <p>ログイン情報を適切に管理し、掲載情報や予約受付条件を最新に保ってください。他院へのなりすまし、不正アクセス、第三者の権利侵害、虚偽掲載を禁止します。違反が確認された場合には、確認連絡、掲載停止、権限停止等を行うことがあります。予約の受け付けは施術の実施や効果を保証するものではありません。</p>
+                <h3>8. 運営者・問い合わせ先・変更</h3>
+                <p>運営者：原田緑葉。住所：大阪情報コンピュータ専門学校（OIC）。個人情報に関する問い合わせ先：<a href="mailto:c3241@oic.jp">c3241@oic.jp</a>。委託先・取扱国および保存期間：確認中。未確定の項目を確定し、実際の運用との整合を確認してから正式版を公開します。正式版の変更時は、変更内容と適用日を案内します。</p>
+              </div>
+            </section>
+            <input type="hidden" name="termsVersion" value="clinic-application-draft-2026-12-17" />
             <label class="auth-confirm-label"
               ><input name="confirmed" type="checkbox" required="" /><span
-                >このクリニックの担当者として申請します。所属確認・管理者承認後に利用可能になることを確認しました。</span
+                >利用規約・個人情報の取り扱いに同意します。</span
               ></label
             >
             <p id="partner-auth-error" class="error" role="alert"></p>
@@ -202,7 +214,7 @@
               利用申請を送信する →
             </button>
             <p class="auth-footnote">
-              本人確認後に申請を受け付けます。管理者が承認すると、登録メールアドレスへログイン用URLをお送りします。
+              管理者が申請を確認し、承認後に登録メールアドレスへログイン用URLをお送りします。この画面でログインは行いません。
             </p>
           </form>
         </fieldset>

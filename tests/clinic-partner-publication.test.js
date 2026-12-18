@@ -1,0 +1,32 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const {database} = require('./helpers/clinic-partner-memory');
+const {createPartnerService} = require('../clinic-partner-service');
+const {matchesFilters} = require('../clinic-store');
+test('approved new clinics publish only complete information and support combined search filters', async () => {
+  const db=database(), service=createPartnerService(db), identity={uid:'new-clinic',email:'test@example.invalid'};
+  await service.apply(identity,{clinicName:'テスト院',name:'担当者',phone:'000',address:'大阪府大阪市北区1',noWebsite:true,officialUrl:''});
+  const approved=await service.review({uid:'admin'},identity.uid,{status:'approved',confirmed:true});
+  const cid=approved.application.clinicId;
+  db.values.get('clinicPartnerMembers/'+identity.uid).passwordChangeRequired=false;
+  let profile=(await service.profile(identity.uid)).profile;
+  profile.basic={...profile.basic,prefecture:'大阪府',hours:'10:00〜18:00'};
+  await service.profile(identity.uid,profile);
+  assert.equal(db.values.get('clinics/'+cid).publicationStatus,'draft');
+  profile.treatments=[{id:'t1',name:'二重埋没法',part:'二重',price:50000,days:7,conditions:'税込・両目',risk:'腫れ・内出血'}];
+  const result=await service.profile(identity.uid,profile);
+  assert.equal(result.profile.publicationStatus,'published');
+  const listing=db.values.get('clinics/'+cid);
+  assert.equal(matchesFilters(listing,{part:'二重',budget:60000,days:14}),true);
+  assert.equal(matchesFilters(listing,{part:'鼻'}),false);
+  assert.equal(matchesFilters(listing,{budget:40000}),false);
+  profile.treatments[0].risk='';
+  await service.profile(identity.uid,profile);
+  assert.equal(db.values.get('clinics/'+cid).publicationStatus,'draft');
+  assert.equal(matchesFilters(db.values.get('clinics/'+cid),{}),false);
+});
+test('unapproved applicants cannot publish through profile saves', async () => {
+  const service=createPartnerService(database());
+  await service.apply({uid:'pending',email:'test@example.invalid'},{clinicName:'未承認院',name:'担当',phone:'000',noWebsite:true,officialUrl:''});
+  await assert.rejects(service.profile('pending',{basic:{name:'未承認院'}}),{status:403});
+});

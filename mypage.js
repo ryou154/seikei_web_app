@@ -3,6 +3,43 @@ const content = document.getElementById("app-content");
 const byId = (id) => document.getElementById(id);
 let busy = false;
 let profileEditing = false;
+let bookingOwner=null, bookingCursor=null, bookingLoading=false, bookingVersion=0;
+async function loadClinicBookings(reset=false) {
+  const uid=window.AppAuth?.uid, target=byId('clinic-mail-list');
+  if (!uid || !target || (bookingLoading && !reset)) return;
+  const version=++bookingVersion;
+  if (reset || bookingOwner !== uid) { bookingCursor=null; target.replaceChildren(); }
+  bookingOwner=uid;
+  bookingLoading=true;
+  const more=byId('more-clinic-bookings');
+  if(more) more.disabled=true;
+  try {
+    const result=await request('/api/reservations'+(bookingCursor?'?cursor='+encodeURIComponent(bookingCursor):''));
+    if(window.AppAuth?.uid!==uid || version!==bookingVersion) return;
+    const labels={requested:'予約受付・クリニック確認待ち',confirmed:'予約確定',arrived:'来院済み',completed:'完了',cancelled:'キャンセル済み'};
+    for(const booking of result.bookings || []) {
+      const card=document.createElement('article'); card.className='mypage-message';
+      for(const text of [booking.clinicName, `${booking.date} ${booking.time}（日本時間）`, booking.serviceName, labels[booking.status] || '確認中']) {
+        const line=document.createElement('p');line.textContent=text;card.append(line);
+      }
+      target.append(card);
+    }
+    if(!target.children.length) {const empty=document.createElement('p');empty.textContent='予約のお知らせはありません。';target.append(empty);}
+    bookingCursor=result.nextCursor || null;
+    if(more) more.hidden=!bookingCursor;
+  } catch {
+    if(window.AppAuth?.uid===uid && version===bookingVersion) {
+      const failure=document.createElement('p');failure.textContent='予約のお知らせを取得できませんでした。再読み込みしてください。';target.append(failure);
+    }
+  } finally {if(version===bookingVersion) {bookingLoading=false;if(more)more.disabled=false;}}
+}
+byId('more-clinic-bookings')?.addEventListener('click',()=>void loadClinicBookings());
+window.addEventListener('focus',()=>{if(window.AppAuth?.uid) void loadClinicBookings(true);});
+window.addEventListener('app-locked',()=>{
+  bookingVersion++;bookingOwner=null;bookingCursor=null;bookingLoading=false;
+  byId('clinic-mail-list')?.replaceChildren();
+  if(byId('more-clinic-bookings')) byId('more-clinic-bookings').hidden=true;
+});
 function renderPlanStatus() { const context = window.PlanPolicy?.getPlanContext?.() || {}; const type = context.displayPlanType || "free"; const labels = { free: "無料プラン", "trial-monthly": "月額トライアル", "trial-annual": "年額トライアル", monthly: "月額プラン", annual: "年額プラン" }; const plan = window.PlanPolicy?.getSubscription?.() || {}; const ends = Number(plan.endsAt) || 0; const cancelled = Boolean(plan.cancelled); byId("mypage-plan-name").textContent = labels[type] || labels.free; byId("mypage-plan-ends").textContent = ends ? new Date(ends).toLocaleDateString("ja-JP") : "期限なし"; byId("mypage-plan-status").textContent = cancelled ? "次回更新停止済み" : "利用中"; byId("mypage-plan-cancel").disabled = type === "free" || cancelled; }
 async function renderPlanUsage() { try { const data = await window.PlanPolicy?.getServerUsage?.(); if (!data) return; byId("mypage-plan-usage").textContent = `利用数：${data.usage.simulations || 0}/${data.limit}回 / 追加残数：${data.usage.bonusSimulations || 0}回`; } catch { byId("mypage-plan-usage").textContent = "利用状況を確認できませんでした。再読み込みしてください。"; } }
 
@@ -137,6 +174,7 @@ async function showUser(user) {
   byId("account-email").value = user.email || "";
   byId("profile-user-id").value = user.uid || "";
   content.hidden = false;
+  void loadClinicBookings(true);
   renderPlanStatus();
   renderPlanUsage();
   renderPlanStatus();

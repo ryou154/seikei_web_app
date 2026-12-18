@@ -200,6 +200,7 @@ function adminClinic(id, value) {
     : null;
   return {
     id,
+    deletedAt: source.deletedAt || '',
     placeId: typeof source.placeId === "string" ? source.placeId : "",
     discoveryPrefectures: Array.isArray(source.discoveryPrefectures) ? source.discoveryPrefectures : [],
     discoveryQueries: Array.isArray(source.discoveryQueries) ? source.discoveryQueries : [],
@@ -211,7 +212,7 @@ function adminClinic(id, value) {
     phone: typeof source.phone === "string" ? source.phone : "",
     officialUrl: typeof source.officialUrl === "string" ? source.officialUrl : "",
     businessStatus: typeof source.businessStatus === "string" ? source.businessStatus : "",
-    openingHours: typeof source.openingHours === "string" ? source.openingHours : "",
+    openingHours: typeof source.openingHours === "string" ? source.openingHours : Array.isArray(source.openingHours) ? source.openingHours.filter(value=>typeof value === 'string').join('\n') : "",
     treatments: Array.isArray(source.treatments) ? source.treatments : [],
     treatmentDetails: Array.isArray(source.treatmentDetails) ? source.treatmentDetails : [],
     tags: Array.isArray(source.tags) ? source.tags : [],
@@ -256,7 +257,7 @@ function createClinicAdminStore(db) {
         for (const snapshot of snapshots) {
           for (const document of snapshot.docs) {
             const clinic = adminClinic(document.id, document.data());
-            if (status === "all" || clinic.publicationStatus === status) clinicsById.set(document.id, clinic);
+            if (!clinic.deletedAt && (status === "all" || clinic.publicationStatus === status)) clinicsById.set(document.id, clinic);
           }
         }
         const clinics = [...clinicsById.values()]
@@ -274,13 +275,25 @@ function createClinicAdminStore(db) {
       const snapshot = await query.limit(limit + 1).get();
       const documents = snapshot.docs.slice(0, limit);
       return {
-        clinics: documents.map((document) => adminClinic(document.id, document.data())),
+        clinics: documents.filter(document=>!document.data().deletedAt).map((document) => adminClinic(document.id, document.data())),
         nextCursor: snapshot.docs.length > limit ? documents.at(-1)?.id || "" : ""
       };
     },
     async get(id) {
       const snapshot = await collection.doc(validAdminClinicId(id)).get();
       return snapshot.exists ? adminClinic(snapshot.id, snapshot.data()) : null;
+    },
+    async remove(id, identity) {
+      const target=collection.doc(validAdminClinicId(id));
+      return db.runTransaction(async tx=>{
+        const document=await tx.get(target);
+        if(!document.exists) return null;
+        const partner=db.collection('clinicPartnerClinics').doc(id), privateClinic=(await tx.get(partner)).data();
+        const at=new Date().toISOString();
+        tx.update(target,{publicationStatus:'draft',deletedAt:at,deletedBy:identity.uid});
+        if(privateClinic) tx.update(partner,{settings:{...privateClinic.settings,enabled:false},deletedAt:at});
+        return {deleted:true};
+      });
     },
     async getOfficialExtractionJob(id) {
       const snapshot = await collection.doc(validAdminClinicId(id)).get();
@@ -290,6 +303,7 @@ function createClinicAdminStore(db) {
       const reference = collection.doc(validAdminClinicId(id));
       const snapshot = await reference.get();
       if (!snapshot.exists) return null;
+      if (snapshot.data().deletedAt) throw new ClinicAdminError('削除済みのクリニックは更新できません。',409);
       await reference.set(data, { merge: true });
       return adminClinic(id, { ...snapshot.data(), ...data });
     },
@@ -759,6 +773,13 @@ function createClinicAdminHandler({
       }
       if (detailMatch) {
         if (requestUrl.search) return { status: 404, data: { error: "Not found" } };
+        if(request.method === 'DELETE') {
+          if (!/^application\/json(?:;|$)/i.test(request.headers['content-type'] || '')) throw new ClinicAdminError('JSON形式で送信してください。',415);
+          const body=await parseBody(request);
+          if(body?.confirmation !== '削除') throw new ClinicAdminError('削除の確認が必要です。',400);
+          const result=await store.remove(detailMatch[1],identity);
+          return result?{status:200,data:result}:{status:404,data:{error:'クリニックが見つかりません。'}};
+        }
         if (request.method === "GET") {
           const clinic = await store.get(detailMatch[1]);
           return clinic ? { status: 200, data: { clinic } } : { status: 404, data: { error: "候補が見つかりません。" } };

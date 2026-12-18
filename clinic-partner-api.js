@@ -1,7 +1,7 @@
 const { authorizeSensitive } = require("./auth-server");
 const { requireAdmin } = require("./clinic-admin");
 const { PartnerError, REJECTION_REASONS } = require("./clinic-partner-service");
-function readBody(request) {
+function readBody(request, maximum=65536) {
   if (!/^application\/json(?:;|$)/i.test(request.headers["content-type"] || ""))
     throw new PartnerError("JSON形式で送信してください。", 415);
   return new Promise((resolve, reject) => {
@@ -10,7 +10,7 @@ function readBody(request) {
       failed = false;
     request.on("data", (chunk) => {
       length += chunk.length;
-      if (length > 65536) {
+      if (length > maximum) {
         failed = true;
         chunks = [];
         reject(new PartnerError("入力が大きすぎます。", 413));
@@ -38,11 +38,20 @@ function createPartnerHandler({
   authenticate = authorizeSensitive,
   adminAuthenticate = (request) => requireAdmin(request, authenticate),
 }) {
+  const submissions = new Map();
   return async (request) => {
     try {
       const url = new URL(request.url, "http://localhost"),
         p = url.pathname;
       let data;
+      if (p === '/api/partner/applications' && request.method === 'POST' && !url.search) {
+        const now=Date.now(),key=request.socket?.remoteAddress || 'unknown';
+        for (const [ip,entry] of submissions) if (entry.until < now) submissions.delete(ip);
+        const entry=submissions.get(key) || {count:0,until:now+600000};
+        if (++entry.count > 20) throw new PartnerError('申請回数が多いため、時間をおいて再試行してください。',429);
+        submissions.set(key,entry);
+        return {status:202,data:await service.submitApplication(await readBody(request))};
+      }
       if (p.startsWith("/api/admin/clinic-partners")) {
         const admin = await adminAuthenticate(request);
         if (p === "/api/admin/clinic-partners/clinics" && request.method === "GET")
@@ -82,7 +91,9 @@ function createPartnerHandler({
       else if (p === "/api/partner/profile" && method === "GET")
         data = await service.profile(identity.uid);
       else if (p === "/api/partner/profile" && method === "PUT")
-        data = await service.profile(identity.uid, await readBody(request));
+        data = await service.profile(identity.uid, await readBody(request,512*1024));
+      else if (p === '/api/partner/profile/import-official' && method === 'POST')
+        data = await service.refreshOfficialImport(identity.uid);
       else if (method === "POST" && p === "/api/partner/apply")
         data = await service.apply(identity, await readBody(request));
       else if (method === "PUT" && p === "/api/partner/settings")

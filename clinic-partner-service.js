@@ -62,6 +62,8 @@ function https(v) {
 }
 function normalizeSettings(body) {
   if (!body || typeof body !== "object") fail("受付設定を確認してください。");
+  const capacity=body.capacity ?? 1;
+  if (!Number.isSafeInteger(capacity) || capacity < 1 || capacity > 100) fail('予約受付人数は1〜100人で設定してください。');
   const start = minute(body.start),
     end = minute(body.end);
   if (start < 360 || end > 1320 || end <= start)
@@ -93,6 +95,7 @@ function normalizeSettings(body) {
   if (new Set(services.map((s) => s.id)).size !== services.length)
     fail("予約メニューの識別子が重複しています。");
   return {
+    capacity,
     enabled: body.enabled,
     start: body.start,
     end: body.end,
@@ -140,13 +143,13 @@ function fits(settings, day, d, t, duration, ignore) {
     (k) =>
       available.includes(k) &&
       !day.closed?.includes(k) &&
-      !Object.values(day.bookings || {}).some(
+      Object.values(day.bookings || {}).filter(
         (b) =>
           b.id !== ignore &&
           b.status !== "cancelled" &&
           minute(b.time) < minute(k) + 30 &&
           minute(b.time) + b.duration > minute(k),
-      ),
+      ).length < (settings.capacity || 1),
   );
 }
 const statuses = [
@@ -157,6 +160,7 @@ const statuses = [
   "cancelled",
 ];
 const defaultSettings = () => ({
+  capacity: 1,
   enabled: false,
   start: "10:00",
   end: "18:00",
@@ -180,9 +184,10 @@ function rejectionRecord(application) {
   const record = Object.fromEntries(["uid","email","clinicName","address","postalCode","name","phone","officialUrl","appliedAt","reviewedAt","reviewedBy","reviewedByEmail","rejectionReason","rejectionReasonLabel","rejectionReasonOther"].map(key=>[key, application[key] || ""]));
   record.id = application.rejectionHistoryId || "rejected-" + createHash("sha256").update(record.uid + "\0" + (record.reviewedAt || record.appliedAt || "legacy")).digest("hex");
   record.rejectedAt = record.reviewedAt;
+  record.noWebsite = application.noWebsite === true;
   return record;
 }
-function createPartnerService(db, {passwordVerifier = passwordState, sendLoginInvitation, sendRejectionNotice} = {}) {
+function createPartnerService(db, {passwordVerifier = passwordState, sendLoginInvitation, sendRejectionNotice, extractApplicationInformation, resolveApplicant, ensureApplicationAccount} = {}) {
   const ref = (collection, key) => db.collection(collection).doc(id(key));
   const memberRef = (uid) => ref("clinicPartnerMembers", uid);
   const clinicRef = (cid) => ref("clinicPartnerClinics", cid);
@@ -280,6 +285,15 @@ function createPartnerService(db, {passwordVerifier = passwordState, sendLoginIn
     };
   }
   const service = {
+    async submitApplication(body) {
+      if(body.termsAccepted !== true || body.termsVersion !== 'clinic-application-draft-2026-12-17') fail('利用規約・個人情報の取り扱いへの同意が必要です。画面を再読み込みして確認してください。');
+      const email=text(body.email,254,'メールアドレス').toLowerCase();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || body.confirmed !== true) fail('メールアドレスと申請の確認項目を確認してください。');
+      if (!resolveApplicant) fail('申請受付が設定されていません。',503);
+      const identity=await resolveApplicant(email);
+      await service.apply({...identity,publicApplication:true},body);
+      return {submitted:true,message:'利用申請を受け付けました。管理者の承認後、案内メールをお送りします。'};
+    },
     async session(uid) {
       const m = (await memberRef(uid).get()).data();
       return m
@@ -302,7 +316,11 @@ function createPartnerService(db, {passwordVerifier = passwordState, sendLoginIn
         buildingName:text(body.buildingName ?? "",90,"建物名・階数",false),
       } : {};
       const address = splitAddress ? Object.values(addressParts).filter(Boolean).join(" ") : text(body.address ?? "",300,"クリニックの住所",false);
+      if (body.noWebsite !== undefined && typeof body.noWebsite !== "boolean") fail("ホームページの有無を確認してください。");
+      const noWebsite=body.noWebsite === true;
+      if (noWebsite && body.officialUrl !== undefined && text(body.officialUrl,500,"公式サイトURL",false)) fail("ホームページなしの場合、公式サイトURLは空欄にしてください。");
       const application = {
+        ...(identity.publicApplication ? {applicationOnly:true,termsConsent:{version:'clinic-application-draft-2026-12-17',acceptedAt:new Date().toISOString()}} : {}),
         uid: identity.uid,
         email: identity.email,
         clinicName: text(body.clinicName, 150, "クリニック名"),
@@ -311,14 +329,19 @@ function createPartnerService(db, {passwordVerifier = passwordState, sendLoginIn
         postalCode,
         name: text(body.name, 100, "担当者名"),
         phone: text(body.phone, 30, "電話番号"),
-        officialUrl: https(body.officialUrl),
+        officialUrl: noWebsite ? "" : https(body.officialUrl),
+        noWebsite,
         status: "pending",
         appliedAt: new Date().toISOString(),
       };
+      if (extractApplicationInformation && application.officialUrl) {
+        application.officialImport = { status: "pending", attemptId: randomUUID(), sourceUrl: application.officialUrl, verificationStatus: "needs_review" };
+      }
       await db.runTransaction(async (tx) => {
         const r = memberRef(identity.uid),
           old = (await tx.get(r)).data();
         if (old?.status === "approved") fail("すでに承認されています。", 409);
+        if (identity.publicApplication && old?.status === 'pending') fail('申請は受付済みです。審査結果をお待ちください。',409);
         if (old?.status === "rejected" && !old.rejectionHistoryRecorded) {
           const record = rejectionRecord(old);
           tx.set(ref("clinicPartnerRejections", record.id), record);
@@ -328,6 +351,23 @@ function createPartnerService(db, {passwordVerifier = passwordState, sendLoginIn
         if (old?.passwordChangedAt) application.passwordChangedAt = old.passwordChangedAt;
         tx.set(r, application);
       });
+      if (application.officialImport) {
+        let imported;
+        try {
+          const result = await extractApplicationInformation(application);
+          const extraction = JSON.parse(JSON.stringify(result.extraction));
+          if (!extraction || Buffer.byteLength(JSON.stringify(extraction)) > 500000) throw Error("Extraction too large");
+          imported = { ...application.officialImport, status: extraction.html?.errors?.length ? "partial" : "completed", checkedAt: new Date().toISOString(), extraction };
+        } catch {
+          imported = { ...application.officialImport, status: "failed", checkedAt: new Date().toISOString(), message: "公式サイトから情報を取得できませんでした。申請内容を手動で確認してください。" };
+        }
+        await db.runTransaction(async tx => {
+          const target = memberRef(identity.uid), current = (await tx.get(target)).data();
+          if (current?.officialImport?.attemptId !== application.officialImport.attemptId) return;
+          tx.update(target, { officialImport: imported });
+        });
+        application.officialImport = imported;
+      }
       return { application };
     },
     async completePasswordChange(identity) {
@@ -387,6 +427,13 @@ function createPartnerService(db, {passwordVerifier = passwordState, sendLoginIn
         !["approved", "rejected", "revoked"].includes(body.status)
       )
         fail("所属・本人確認を行ってから承認してください。");
+      if (body.status === 'approved') {
+        const application=(await memberRef(uid).get()).data();
+        if (application?.applicationOnly && application.status === 'pending') {
+          if (!ensureApplicationAccount) fail('ログインアカウントの作成が設定されていません。',503);
+          await ensureApplicationAccount(application);
+        }
+      }
       let rejection = {};
       if (body.status === "rejected") {
         if (typeof body.rejectionReason !== "string" || !Object.hasOwn(REJECTION_REASONS, body.rejectionReason)) fail("却下理由を選択してください。");
@@ -434,7 +481,7 @@ function createPartnerService(db, {passwordVerifier = passwordState, sendLoginIn
           const prefecture = require("./account-store").PREFECTURES.find(value=>address.startsWith(value)) || "";
           const city = prefecture ? address.slice(prefecture.length).match(/^(.+?[市区町村])/)?.[1] || "" : "";
           publicClinic = {
-            name:m.clinicName, address, postalCode:m.postalCode || "", phone:m.phone, officialUrl:m.officialUrl,
+            name:m.clinicName, address, postalCode:m.postalCode || "", phone:m.phone, officialUrl:m.officialUrl, noWebsite:m.noWebsite === true,
             prefecture, city, publicationStatus:"draft", verificationStatus:"needs_review",
             treatments:[], pricing:[], createdAt:at, updatedAt:at, createdByPartnerUid:uid,
           };
@@ -453,11 +500,14 @@ function createPartnerService(db, {passwordVerifier = passwordState, sendLoginIn
             address: publicClinic.address || m.address || "",
             postalCode: publicClinic.postalCode || m.postalCode || "",
             officialUrl: publicClinic.officialUrl || m.officialUrl,
+            noWebsite: !publicClinic.officialUrl && m.noWebsite === true,
             phone: publicClinic.phone || m.phone,
             status: "active",
             settings: defaultSettings(),
             createdAt: at,
             ...(createNew ? {createdByPartnerUid:uid} : {}),
+            ...(m.officialImport ? {officialImport:m.officialImport} : {}),
+            ...(createNew ? {profile:require('./clinic-partner-import-profile').importedProfile({...publicClinic,officialImport:m.officialImport})} : {}),
           });
         tx.set(db.collection("clinicPartnerApprovalAudit").doc(randomUUID()), {
           actorUid: admin.uid,
@@ -478,23 +528,76 @@ function createPartnerService(db, {passwordVerifier = passwordState, sendLoginIn
       }
       return result;
     },
+    async refreshOfficialImport(uid) {
+      const {m,c}=await context(uid);
+      const source=c.profile?.basic?.website || c.officialUrl;
+      if(!source)fail('公式サイトURLを登録してください。');
+      if(!extractApplicationInformation)fail('公式情報の取得が設定されていません。',503);
+      const attemptId=randomUUID(),at=new Date().toISOString();
+      await db.runTransaction(async tx=>{
+        const member=(await tx.get(memberRef(uid))).data(),current=(await tx.get(clinicRef(m.clinicId))).data();
+        if(member?.status!=='approved'||member.clinicId!==m.clinicId)fail('権限が変更されました。',403);
+        if(current?.deletedAt)fail('削除済みクリニックは更新できません。',409);
+        if(current?.officialRefresh?.status==='pending'&&Date.now()-Date.parse(current.officialRefresh.startedAt)<120000)fail('公式情報を取得中です。',409);
+        tx.update(clinicRef(m.clinicId),{officialRefresh:{status:'pending',attemptId,startedAt:at}});
+      });
+      try {
+        const result=await extractApplicationInformation({...m,officialUrl:https(source)});
+        const extraction=JSON.parse(JSON.stringify(result.extraction));
+        if(!extraction||Buffer.byteLength(JSON.stringify(extraction))>500000)throw Error('Invalid extraction size');
+        const officialImport={status:extraction.html?.errors?.length?'partial':'completed',sourceUrl:source,attemptId,checkedAt:new Date().toISOString(),verificationStatus:'needs_review',extraction};
+        await db.runTransaction(async tx=>{
+          const member=(await tx.get(memberRef(uid))).data(),current=(await tx.get(clinicRef(m.clinicId))).data();
+          if(member?.status!=='approved'||member.clinicId!==m.clinicId)fail('権限が変更されました。',403);
+          if(current?.deletedAt||current.officialRefresh?.attemptId!==attemptId)fail('取得状態が変更されました。',409);
+          const {importedProfile,mergeImportedProfile}=require('./clinic-partner-import-profile');
+          const previous=importedProfile(current),incoming=importedProfile({...current,officialImport});
+          const profile=normalizeProfile(mergeImportedProfile(current.profile || previous,incoming,previous));
+          tx.update(clinicRef(m.clinicId),{officialImport,profile,officialRefresh:{status:'completed',attemptId,startedAt:at},profileUpdatedAt:new Date().toISOString()});
+          tx.update(memberRef(uid),{officialImport});
+        });
+        return service.profile(uid);
+      } catch(error) {
+        await db.runTransaction(async tx=>{
+          const target=clinicRef(m.clinicId),current=(await tx.get(target)).data();
+          if(current?.officialRefresh?.attemptId===attemptId)tx.update(target,{officialRefresh:{status:'failed',attemptId,startedAt:at}});
+        });
+        if(error instanceof PartnerError)throw error;
+        fail('公式情報を取得できませんでした。保存済みの内容は保持されています。',503);
+      }
+    },
     async profile(uid, body) {
       const {m, c} = await context(uid);
-      if (body === undefined) return {profile: c.profile || defaultProfile(c)};
+      if (body === undefined) {
+        const listing = (await ref('clinics', m.clinicId).get()).data();
+        return {profile: {...(c.profile || require('./clinic-partner-import-profile').importedProfile(c)), autoPublication: Boolean(listing?.createdByPartnerUid), publicationStatus:listing?.publicationStatus || 'draft'}, officialImport: c.officialImport || m.officialImport || null};
+      }
       let profile;
       try { profile = normalizeProfile(body); } catch(e) { fail(e.message, 400); }
       await db.runTransaction(async tx => {
         const fresh = (await tx.get(memberRef(uid))).data();
         if (fresh?.status !== "approved" || fresh.clinicId !== m.clinicId) fail("権限が変更されました。", 403);
-        tx.update(clinicRef(m.clinicId), {profile, profileUpdatedAt:new Date().toISOString(), profileUpdatedBy:uid});
+        const publicRef = ref("clinics", m.clinicId);
+        const publicClinic = (await tx.get(publicRef)).data();
+        if(publicClinic?.deletedAt) fail('削除済みクリニックの掲載情報は変更できません。',409);
+        // Only application-created listings participate; existing imported clinics keep their publication workflow.
+        if (publicClinic?.createdByPartnerUid) {
+          const at = new Date().toISOString();
+          const publication = require('./clinic-partner-publication').publicationData(profile, at);
+          tx.update(publicRef, publication || {publicationStatus:'draft', updatedAt:at});
+        }
+        tx.update(clinicRef(m.clinicId), {profile, name:profile.basic.name, address:profile.basic.address, phone:profile.basic.phone, officialUrl:profile.basic.website, profileUpdatedAt:new Date().toISOString(), profileUpdatedBy:uid});
       });
-      return {profile};
+      const listing = (await ref('clinics', m.clinicId).get()).data();
+      return {profile:{...profile, autoPublication:Boolean(listing?.createdByPartnerUid), publicationStatus:listing?.publicationStatus || 'draft'}};
     },
     async settings(uid, body) {
       const { m } = await context(uid),
         settings = normalizeSettings(body);
       await db.runTransaction(async (tx) => {
         const fresh = (await tx.get(memberRef(uid))).data();
+        const current=(await tx.get(clinicRef(m.clinicId))).data();
+        if(current?.deletedAt) fail('削除済みクリニックの予約受付は再開できません。',409);
         if (fresh?.status !== "approved" || fresh.clinicId !== m.clinicId)
           fail("権限が変更されました。", 403);
         tx.update(clinicRef(m.clinicId), {

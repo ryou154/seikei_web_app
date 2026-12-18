@@ -214,6 +214,10 @@ function normalizeSearchText(value) {
 }
 
 function hasEvidence(item) {
+  if (item.informationProvider === 'clinic_partner') {
+    const date = Date.parse(item.verifiedAt);
+    return Number.isFinite(date) && date <= Date.now();
+  }
   try { const source = new URL(item.sourceUrl); const date = Date.parse(item.verifiedAt);
     return source.protocol === "https:" && !source.username && !source.password && Number.isFinite(date) && date <= Date.now();
   } catch { return false; }
@@ -275,6 +279,7 @@ function matchesTreatmentConditions(clinic, filters) {
 }
 
 function matchesFilters(clinic, filters) {
+  if (clinic.deletedAt) return false;
   if (clinic.publicationStatus !== "published") return false;
   if (filters.prefecture && clinic.prefecture !== filters.prefecture) return false;
   if (filters.city && !normalizeSearchText(clinic.city).includes(normalizeSearchText(filters.city))) return false;
@@ -306,7 +311,7 @@ function createClinicStore(db) {
         ? collection.where("prefecture", "==", filters.prefecture)
         : collection.where("publicationStatus", "==", "published");
       // Exclude large extraction candidates and histories from the search query.
-      const fields = ['publicationStatus','placeId','name','prefecture','city','area','address','location','phone',
+      const fields = ['publicationStatus','deletedAt','placeId','name','prefecture','city','area','address','location','phone',
         'officialUrl','googleMapsUrl','businessStatus','openingHours','treatments','treatmentDetails','tags',
         'pricing','hasPricing','verificationStatus','verifiedAt','updatedAt','downtimeAndRisks'];
       const selected = query.select(...fields);
@@ -333,7 +338,7 @@ function createClinicStore(db) {
       const snapshot = await collection.doc(validClinicId(id)).get();
       if (!snapshot.exists) return null;
       const clinic = snapshot.data();
-      return clinic.publicationStatus === "published" ? { id: snapshot.id, ...clinic } : null;
+      return clinic.publicationStatus === "published" && !clinic.deletedAt ? { id: snapshot.id, ...clinic } : null;
     }
   };
 }

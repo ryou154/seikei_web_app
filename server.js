@@ -22,7 +22,7 @@ const partnerLive = process.env.CLINIC_PARTNER_ENABLE_FIRESTORE === "true";
 const partnerSandboxId = process.env.CLINIC_PARTNER_SANDBOX_ID || "";
 const partnerFirestore = partnerSandboxId ? new Firestore({projectId: process.env.FIREBASE_PROJECT_ID || firebaseConfig.projectId, databaseId: "(default)", preferRest: true}) : firestore;
 const partnerDb = require("./clinic-partner-sandbox").partnerDatabase(partnerFirestore, partnerSandboxId);
-const handlePartner = partnerLive ? createPartnerHandler({service:createPartnerService(partnerDb, {sendLoginInvitation:require("./clinic-partner-invitation").createClinicInvitationSender(),sendRejectionNotice:require("./clinic-partner-rejection-mail").createRejectionMailSender()})}) : null;
+const handlePartner = partnerLive ? createPartnerHandler({service:createPartnerService(partnerDb, {...require('./clinic-partner-applicant'),sendLoginInvitation:require("./clinic-partner-invitation").createClinicInvitationSender(),sendRejectionNotice:require("./clinic-partner-rejection-mail").createRejectionMailSender(),extractApplicationInformation:require("./clinic-partner-official-import").createApplicationInformationExtractor()})}) : null;
 async function getServerPlanPolicy(planType) {
   return getPlanPolicy(planType, await getConfiguredPlanCatalog(firestore));
 }
@@ -34,8 +34,8 @@ async function getServerPlanContext(uid) {
   ]);
   return { plan, ...resolvePlanContext(plan, { catalog }) };
 }
-const clinicDatabase = createClinicStore(firestore);
-const clinicAdminDatabase = createClinicAdminStore(firestore);
+const clinicDatabase = createClinicStore(partnerSandboxId ? partnerDb : firestore);
+const clinicAdminDatabase = createClinicAdminStore(partnerSandboxId ? partnerDb : firestore);
 const inquiryDatabase = createInquiryStore(firestore);
 const imageService = createImageService({ historyStore: accountDatabase });
 const handleAccount = createAccountHandler({ getStore: () => accountDatabase, getPolicy: getServerPlanPolicy, deleteImages: imageService.deleteHistories, saveWithImages: imageService.saveWithImages });
@@ -60,6 +60,7 @@ const CLINIC_PARTNER_PUBLIC_FILES = Object.freeze([
   "/clinic-portal-demo.css",
   "/clinic-booking-demo.css",
   "/clinic-partner-auth.js",
+  "/clinic-partner-application.js",
   "/clinic-postal-code.js",
   "/clinic-partner-email-link.js",
   "/clinic-partner-password.html",

@@ -16,7 +16,7 @@ function openRejectionDetails(application) {
   for (const [label,value] of [
     ["状態","却下済み"], ["通知メール",rejectionMailStatus(application.emailNotification?.status)], ["送信元",application.emailNotification?.from], ["却下理由",application.rejectionReasonLabel], ...(application.rejectionReasonOther ? [["その他の理由",application.rejectionReasonOther]] : []), ["担当者",application.name], ["メールアドレス",application.email],
     ["電話番号",application.phone], ["郵便番号",application.postalCode], ["住所",application.address],
-    ["公式サイト",application.officialUrl], ["申請日時",dateLabel(application.appliedAt)],
+    ["公式サイト",application.noWebsite ? "ホームページなし" : application.officialUrl], ["申請日時",dateLabel(application.appliedAt)],
     ["却下日時",dateLabel(application.rejectedAt)], ["却下した管理者",application.reviewedByEmail || application.reviewedBy],
   ]) details.append(el("dt",label),el("dd",value || "記録なし"));
   $("rejection-detail-title").textContent=application.clinicName;
@@ -92,7 +92,7 @@ async function load() {
               el("p", `${application.name} ／ ${application.email}`),
               el("p", application.phone),
               el("p", (application.postalCode ? "〒"+application.postalCode+" " : "") + (application.address || "住所：未登録")),
-              el("p", application.officialUrl),
+              el("p", application.noWebsite ? "ホームページなし" : application.officialUrl),
               el("p", "担当者UID：" + application.uid, "muted"),
             );
             const appliedAt = new Date(application.appliedAt);

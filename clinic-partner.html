@@ -236,7 +236,7 @@
                     <b>公開までの流れ</b>
                     <p>情報を編集 → プレビュー → 更新を申請</p>
                     <small
-                      >下書きを保存し、更新申請の状態まで管理できます。自動で公開はされません。</small
+                      >新規申請から登録した院は、基本情報と施術名・部位・料金・料金条件・リスクがそろった状態で保存すると、クリニック検索に掲載されます。不足がある場合は非公開の下書きになります。</small
                     >
                   </div>
                 </section>
@@ -406,6 +406,13 @@
                     ＋ 施術を追加
                   </button>
                 </div>
+                <section id="official-import-panel" hidden aria-label="公式サイトから自動取得した情報">
+                  <h3>公式サイトから自動取得した情報（要確認）</h3>
+                  <button id="refresh-official-import" class="button secondary" type="button">公式サイトの情報を再取得・不足項目を補完</button>
+                  <p class="muted">申請時に取得した候補情報です。グループ共通料金やモニターなどの条件を確認してから、施術情報へ登録してください。</p>
+                  <p id="official-import-status"></p>
+                  <div id="official-import-list" class="record-list"></div>
+                </section>
                 <div id="treatment-list" class="record-list"></div>
               </div>
             </section>
@@ -457,10 +464,11 @@
             <section id="real-settings" class="card" hidden="">
               <h2>予約受付設定</h2>
               <p class="muted">
-                実際の診療体制に合わせて設定してください。1枠につき同時に1件の予約を受け付けます。
+                実際の診療体制に合わせて、同じ時間帯に受け付ける人数を設定してください。施術時間が重なる予約も人数に含みます。
               </p>
               <form id="real-settings-form">
                 <div class="form-grid">
+                  <label>同じ時間帯の予約受付人数<input name="capacity" type="number" min="1" max="100" step="1" required value="1" />人</label>
                   <label
                     >受付開始<input
                       type="time"

@@ -33,7 +33,7 @@
       <a class="admin-back-link" href="/admin/">管理画面へ戻る</a>
       <p class="eyebrow">Clinic administration</p>
       <h1>クリニック管理</h1>
-      <p class="lead">Firestoreに保存された公開済みクリニックを、都道府県ごとに確認・編集します。</p>
+      <p class="lead">公開済みクリニックを、都道府県ごとに確認・編集します。</p>
       <p id="admin-access-status" class="admin-status" role="status" aria-live="polite"></p>
     </div>
   </header>
@@ -66,6 +66,7 @@
         </div>
         <p id="candidate-status" class="admin-status" role="status" aria-live="polite"></p>
         <div id="candidate-list" class="candidate-list"></div>
+        <button id="more-clinics" type="button" class="sub-button" hidden>さらに表示</button>
       </section>
 
       <section class="panel editor-panel" aria-labelledby="editor-heading">
@@ -112,7 +113,7 @@
                   <option value="CLOSED_PERMANENTLY">閉業</option>
                 </select>
               </label>
-              <label class="wide">公式サイトURL<input id="clinic-official-url" type="url" placeholder="https://" required></label>
+              <label class="wide">公式サイトURL（サイトがない場合は空欄）<input id="clinic-official-url" type="url" placeholder="https://"></label>
               <label class="wide">診療時間<textarea id="clinic-opening-hours" rows="3" maxlength="1000"></textarea></label>
             </div>
           </fieldset>
@@ -187,6 +188,7 @@
             <button id="apply-detected-data" type="button" class="sub-button" disabled>抽出候補を入力欄へ反映</button>
             <button id="save-draft" type="button" class="sub-button">下書き保存</button>
             <button id="publish-clinic" type="button" class="main-button">確認して公開</button>
+            <button id="delete-clinic" type="button" class="sub-button">このクリニックを削除する</button>
           </div>
         </form>
       </section>

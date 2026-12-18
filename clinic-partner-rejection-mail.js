@@ -10,7 +10,8 @@ function buildRejectionMail(record) {
       `${record.clinicName}の利用申請について、確認の結果、今回は承認を見送らせていただきました。`, '',
       '【却下理由】', record.rejectionReasonLabel,
       ...(record.rejectionReasonOther ? ['', '【詳細】', record.rejectionReasonOther] : []), '',
-      '申請内容をご確認のうえ、必要に応じて修正して再申請してください。', '', 'MEYLON'
+      '申請内容をご確認のうえ、以下の新規登録画面から修正して再申請してください。',
+      new URL('/clinic-partner-register.html', process.env.CLINIC_PARTNER_PUBLIC_ORIGIN || 'https://seikei-web-app-688786456161.asia-northeast1.run.app').href, '', 'MEYLON'
     ].join('\n')
   };
 }

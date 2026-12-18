@@ -25,6 +25,8 @@ let owner = null,
 const message = (t) => ($("partner-status").textContent = t);
 const current = (uid) => owner === uid && window.AppAuth?.uid === uid;
 function lock() {
+  $("official-import-list")?.replaceChildren();
+  if ($("official-import-panel")) $("official-import-panel").hidden = true;
   generation++;
   owner = null;
   clinic = null;
@@ -74,6 +76,8 @@ async function start() {
       if (!current(uid)) return;
       mountProfile({
         profile: result.profile,
+        officialImport: result.officialImport,
+        refreshOfficialImport:()=>api('/api/partner/profile/import-official',{method:'POST'}),
         navigate: showPanel,
         save: async (profile) => {
           const result = await api("/api/partner/profile", {
@@ -241,6 +245,7 @@ function fillSettings() {
   const f = $("real-settings-form"),
     s = clinic.settings;
   f.elements.start.value = s.start;
+  f.elements.capacity.value = s.capacity || 1;
   f.elements.end.value = s.end;
   f.elements.enabled.checked = s.enabled;
   f.elements.closedDates.value = s.closedDates.join("\n");
@@ -311,6 +316,7 @@ $("real-settings-form").addEventListener("submit", async (event) => {
     await api("/api/partner/settings", {
       method: "PUT",
       body: {
+        capacity: Number(f.elements.capacity.value),
         start: f.elements.start.value,
         end: f.elements.end.value,
         enabled: f.elements.enabled.checked,

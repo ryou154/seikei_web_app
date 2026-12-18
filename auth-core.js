@@ -189,10 +189,12 @@ try {
   auth.languageCode = "ja";
   // Safariの通常モードでIndexedDB/localStorageが利用できない場合でも、
   // セッション保存へフォールバックしてログイン処理を継続できるようにする。
-  try {
-    await sdk.setPersistence(auth, sdk.browserLocalPersistence);
-  } catch {
-    try { await sdk.setPersistence(auth, sdk.browserSessionPersistence); } catch {}
+  if (!registrationPage) {
+    try {
+      await sdk.setPersistence(auth, sdk.browserLocalPersistence);
+    } catch {
+      try { await sdk.setPersistence(auth, sdk.browserSessionPersistence); } catch {}
+    }
   }
   const provider = new sdk.GoogleAuthProvider();
   provider.setCustomParameters({ prompt: "select_account" });

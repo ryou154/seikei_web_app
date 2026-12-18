@@ -40,7 +40,7 @@ function defaultProfile(c) {
   return {
     basic: {
       name: c.name || "",
-      prefecture: "",
+      prefecture: c.prefecture || "",
       address: c.address || "",
       phone: c.phone || "",
       hours: "",
@@ -94,7 +94,22 @@ function normalizeProfile(body) {
       if (!record.id || !record.name)
         throw Object.assign(Error("名称を入力してください。"), { status: 400 });
       if (type === "treatments") {
-        record.price = num(item.price, 1000000000);
+        record.price = item.price == null ? null : num(item.price, 1000000000);
+        record.priceMax=item.priceMax==null?null:num(item.priceMax,1000000000);
+        if(record.price!=null&&record.priceMax!=null&&record.priceMax<record.price) throw Object.assign(Error('料金上限は料金以上にしてください。'),{status:400});
+        if(item.priceSourceUrl)record.priceSourceUrl=url(item.priceSourceUrl);
+        if(item.priceOptions) {
+          if(!Array.isArray(item.priceOptions)||item.priceOptions.length>12)throw Object.assign(Error('料金候補を確認してください。'),{status:400});
+          record.priceOptions=item.priceOptions.map(o=>{
+            if(!['regular','monitor','additional'].includes(o.kind))throw Object.assign(Error('料金候補の種類を確認してください。'),{status:400});
+            return {label:str(o.label,200),kind:o.kind,amount:num(o.amount,1000000000),amountMax:num(o.amountMax ?? o.amount,1000000000),conditions:str(o.conditions || '',500),sourceUrl:url(o.sourceUrl || '')};
+          });
+          if(record.priceOptions.some(o=>o.amountMax<o.amount))throw Object.assign(Error('料金候補の範囲を確認してください。'),{status:400});
+        }
+        if(item.riskSources) {
+          if(!Array.isArray(item.riskSources)||item.riskSources.length>6)throw Object.assign(Error('リスクの情報源を確認してください。'),{status:400});
+          record.riskSources=item.riskSources.map(s=>({sourceUrl:url(s.sourceUrl),heading:str(s.heading || '',300)}));
+        }
         record.days = item.days == null ? null : num(item.days, 365);
       }
       if (type === "cases") {

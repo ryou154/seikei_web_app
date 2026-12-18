@@ -1,6 +1,36 @@
-export function mountProfile({ profile, save, navigate }) {
+export function mountProfile({ profile, officialImport, save, navigate, refreshOfficialImport }) {
   const byId = (id) => document.getElementById(id);
   const sampleImage = "";
+  const importPanel = byId("official-import-panel");
+  function renderImport() { if (importPanel) {
+    importPanel.hidden = !officialImport;
+    byId("official-import-list").replaceChildren();
+    byId("official-import-status").textContent = "";
+    if (officialImport) {
+      const labels = {pending:"取得待ち", completed:"取得済み・内容を確認してください", partial:"一部取得済み", failed:"取得できませんでした。手動で登録してください。"};
+      byId("official-import-status").textContent = labels[officialImport.status] || "要確認";
+      const extraction = officialImport.extraction || {};
+      const prices = extraction.pricing || [];
+      const records = [...prices, ...(extraction.treatments || []).filter(t => !prices.some(p => p.treatment === t.name))];
+      for (const item of records) {
+        const card = document.createElement("article"); card.className = "record";
+        const info = document.createElement("div");
+        const heading = document.createElement("h4"); heading.textContent = item.treatment || item.name;
+        const price = document.createElement("p"); price.textContent = item.displayPrice || "料金は公式サイトで確認してください";
+        const conditions = document.createElement("p"); conditions.textContent = [...(item.conditions || []), ...(item.scope === "group" ? ["グループ共通情報：この院での適用は要確認"] : [])].join("・");
+        info.append(heading, price, conditions);
+        try {
+          const url = new URL(item.sourceUrl);
+          if (url.protocol === "https:") {
+            const link = document.createElement("a"); link.href = url.href; link.textContent = "取得元の公式ページ"; link.target = "_blank"; link.rel = "noopener noreferrer";
+            info.append(link);
+          }
+        } catch {}
+        card.append(info); byId("official-import-list").append(card);
+      }
+    }
+  } }
+  renderImport();
   let state = structuredClone(profile),
     editing,
     toastTimer,
@@ -8,7 +38,16 @@ export function mountProfile({ profile, save, navigate }) {
     confirmAction;
   const setTab = navigate;
   const parts = ["二重", "目元", "鼻", "輪郭", "肌", "胸", "体"];
-  const money = (value) => Number(value).toLocaleString("ja-JP") + "円";
+  const treatmentSuggestions = {
+    二重: ["二重埋没法", "二重切開法", "二重修正術"],
+    目元: ["目頭切開", "目尻切開", "眼瞼下垂手術", "目の下のクマ取り"],
+    鼻: ["鼻尖形成", "小鼻縮小", "隆鼻術"],
+    輪郭: ["糸リフト", "あご形成", "エラボトックス"],
+    肌: ["シミ取り", "医療レーザー", "ピーリング", "ダーマペン"],
+    胸: ["豊胸", "乳房縮小", "乳頭縮小"],
+    体: ["脂肪吸引", "医療脱毛", "脂肪溶解注射"],
+  };
+  const money = (value) => value == null ? '料金を登録してください' : Number(value).toLocaleString("ja-JP") + "円";
   function node(tag, text, className) {
     const el = document.createElement(tag);
     if (text != null) el.textContent = text;
@@ -49,6 +88,17 @@ export function mountProfile({ profile, save, navigate }) {
     state.activity = state.activity.slice(0, 5);
   }
   let saving = Promise.resolve();
+  byId('refresh-official-import')?.addEventListener('click',async event=>{
+    if(!refreshOfficialImport)return;
+    const button=event.currentTarget;button.disabled=true;
+    try {
+      await saving;
+      const result=await refreshOfficialImport();
+      officialImport=result.officialImport;state=structuredClone(result.profile);
+      renderImport();render();notify('公式情報を取得し、不足項目を下書きに補いました。取得元と内容を確認してください。');
+    } catch(error) {notify(error.message);}
+    finally {button.disabled=false;}
+  });
   function changed(message) {
     state.dirty = true;
     state.pending = false;
@@ -59,7 +109,10 @@ export function mountProfile({ profile, save, navigate }) {
       .catch(() => {})
       .then(async () => {
         try {
-          await save(snapshot);
+          const saved = await save(snapshot);
+          state.autoPublication = saved.autoPublication;
+          state.publicationStatus = saved.publicationStatus;
+          render();
           notify(message);
         } catch (e) {
           notify(e.message);
@@ -88,7 +141,11 @@ export function mountProfile({ profile, save, navigate }) {
       ),
     );
     if (preview) info.append(node("p", t.risk));
-    el.append(info, node("strong", money(t.price), "price"));
+    if(!preview)info.append(node('p',t.risk?'リスク：'+t.risk:'リスクの掲載内容を確認・入力してください。'));
+    if(t.priceOptions?.length&&t.priceOptions.every(o=>o.kind==='additional'))info.append(node('p','追加料金の項目です。単独の施術料金としては登録できません。'));
+    el.append(info, node("strong", t.priceMax>t.price?money(t.price)+'〜'+money(t.priceMax):money(t.price), "price"));
+    if(t.priceSourceUrl)info.append(sourceLink('公式の施術・料金情報',t.priceSourceUrl));
+    for(const source of t.riskSources || [])info.append(sourceLink('リスクの掲載元',source.sourceUrl));
     if (!preview) el.append(recordActions("treatments", t));
     return el;
   }
@@ -140,13 +197,14 @@ export function mountProfile({ profile, save, navigate }) {
       .filter(Boolean)
       .join(" · ");
     const status = byId("publication-status");
-    status.textContent = state.pending
+    status.textContent = state.autoPublication ? (state.publicationStatus === 'published' ? 'クリニック検索に掲載中' : '未掲載：基本情報・施術情報を登録してください') : state.pending
       ? "更新申請済み"
       : state.dirty
         ? "未申請の変更あり"
         : "保存済みの下書き";
     status.classList.toggle("pending", state.dirty || state.pending);
     byId("submit-button").disabled = state.pending;
+    byId("submit-button").hidden = state.autoPublication === true;
     byId("treatment-count").textContent = state.treatments.length;
     byId("case-count").textContent = state.cases.length;
     const steps = [
@@ -154,28 +212,28 @@ export function mountProfile({ profile, save, navigate }) {
         "basic",
         "基本情報を登録",
         "診療時間・アクセス・クリニック紹介",
-        Boolean(state.basic.name && state.basic.address && state.basic.hours),
+        Boolean(state.basic.name && state.basic.address && state.basic.phone && state.basic.hours),
       ],
       [
         "treatments",
         "施術・料金を登録",
         "希望部位・料金条件・ダウンタイム",
-        state.treatments.length > 0,
+        state.treatments.length > 0 && state.treatments.every(t=>t.name && parts.includes(t.part) && Number.isSafeInteger(t.price) && t.price>=0 && t.conditions && t.risk),
       ],
       [
         "doctors",
-        "所属医師を紹介",
+        "所属医師を紹介（任意）",
         "医師の経歴・資格・得意な施術",
         state.doctors.length > 0,
       ],
       [
         "cases",
-        "症例写真を追加",
+        "症例写真を追加（任意）",
         "術前・術後の写真と施術説明",
         state.cases.length > 0,
       ],
     ];
-    const complete = steps.filter((s) => s[3]).length * 25;
+    const complete = steps.slice(0,2).filter((s) => s[3]).length * 50;
     byId("completion-value").textContent = complete;
     byId("completion-bar").style.width = complete + "%";
     byId("checklist").replaceChildren(
@@ -241,8 +299,9 @@ export function mountProfile({ profile, save, navigate }) {
       ["name", "施術名", "text", true],
       ["part", "部位", "select", true],
       ["price", "料金（税込・円）", "number", true],
+      ["priceMax", "料金上限（料金に幅がある場合のみ・円）", "number", false],
       ["days", "ダウンタイム目安の上限（日・不明なら空欄）", "number", false],
-      ["conditions", "料金条件・別途費用", "text", true],
+      ["conditions", "料金条件・別途費用", "textarea", true],
       ["risk", "主なリスク・副作用", "textarea", true],
     ],
     doctors: [
@@ -311,6 +370,51 @@ export function mountProfile({ profile, save, navigate }) {
         return label;
       }),
     );
+    if (type === "treatments") {
+      const fields = byId("editor-fields");
+      const partInput = fields.querySelector('[name="part"]');
+      const nameInput = fields.querySelector('[name="name"]');
+      const picker = node("fieldset", null, "wide treatment-picker");
+      picker.append(node("legend", "1. 施術部位を選択"));
+      const partButtons = node("div", null, "treatment-choice-list");
+      const suggestions = node("div", null, "treatment-choice-list");
+      function refreshChoices() {
+        for (const button of partButtons.children)
+          button.setAttribute("aria-pressed", String(button.textContent === partInput.value));
+        suggestions.replaceChildren(...(treatmentSuggestions[partInput.value] || []).map(name => {
+          const button = action(name, () => { nameInput.value = name; nameInput.focus(); });
+          return button;
+        }));
+      }
+      for (const part of parts) {
+        const button = action(part, () => { partInput.value = part; refreshChoices(); });
+        partButtons.append(button);
+      }
+      partInput.addEventListener("change", refreshChoices);
+      picker.append(partButtons, node("p", "2. 施術名の候補を選択（自由入力・変更もできます）"), suggestions,
+        node("small", "実際に提供している施術を選び、料金・条件・リスクを入力してください。"));
+      fields.prepend(picker);
+      refreshChoices();
+      if(item.priceOptions?.length) {
+        const label=node('label','公式料金の候補（通常・モニター・追加料金）','wide');
+        const select=node('select');select.name='officialPriceOption';select.setAttribute('aria-label','公式料金の候補');
+        const placeholder=node('option','選択すると料金と条件へ反映します');placeholder.value='';select.append(placeholder);
+        item.priceOptions.forEach((option,index)=>{
+          const choice=node('option',`${option.label}：${money(option.amount)}${option.amountMax>option.amount?'〜'+money(option.amountMax):''}`);
+          choice.value=String(index);choice.disabled=option.kind==='additional';select.append(choice);
+        });
+        select.addEventListener('change',()=>{
+          if(select.value==='')return;const option=item.priceOptions[Number(select.value)];
+          if(!option||option.kind==='additional')return;
+          fields.querySelector('[name="price"]').value=option.amount;
+          fields.querySelector('[name="priceMax"]').value=option.amountMax>option.amount?option.amountMax:'';
+          fields.querySelector('[name="conditions"]').value=[item.conditions,`選択料金：${option.label}・${option.conditions}`].filter(Boolean).join('\n').slice(0,1500);
+        });
+        for(const field of ['price','priceMax'])fields.querySelector(`[name="${field}"]`).addEventListener('input',()=>{select.value='';});
+        label.append(select,node('small','モニター条件・追加費用・この院での適用を確認してください。追加料金だけを施術総額として選ぶことはできません。'));
+        fields.append(label);
+      }
+    }
     byId("editor-dialog").showModal();
   }
   for (const [id, type] of [
@@ -334,7 +438,7 @@ export function mountProfile({ profile, save, navigate }) {
         const input = form.elements.namedItem(key);
         if (kind === "number") {
           item[key] =
-            key === "days" && input.value === "" ? null : Number(input.value);
+            ["days","priceMax"].includes(key) && input.value === "" ? null : Number(input.value);
           if (
             item[key] !== null &&
             (!Number.isSafeInteger(item[key]) ||
@@ -346,6 +450,18 @@ export function mountProfile({ profile, save, navigate }) {
           item[key] = input.value.trim();
           if (required && !item[key])
             throw Error("必須項目を入力してください。");
+        }
+      }
+      if(type==='treatments'&&old) {
+        if(item.name!==old.name) {delete item.priceOptions;delete item.priceSourceUrl;delete item.riskSources;}
+        else {
+          if(item.risk!==old.risk)delete item.riskSources;
+          if(item.price!==old.price||item.priceMax!==old.priceMax) {
+            const selection=form.elements.namedItem('officialPriceOption');
+            const candidate=selection&&selection.value!==''?old.priceOptions?.[Number(selection.value)]:null;
+            if(candidate&&item.price===candidate.amount&&(item.priceMax ?? item.price)===candidate.amountMax)item.priceSourceUrl=candidate.sourceUrl;
+            else delete item.priceSourceUrl;
+          }
         }
       }
       if (version !== dialogVersion || !byId("editor-dialog").open) return;

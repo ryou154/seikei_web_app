@@ -66,3 +66,25 @@
     margin: 0;
   }
 }
+.treatment-picker {
+  margin: 0;
+  padding: 16px;
+  border: 1px solid #c9dfe7;
+  border-radius: 12px;
+  min-width: 0;
+}
+.treatment-picker legend { font-weight: 700; }
+.treatment-choice-list { display: flex; flex-wrap: wrap; gap: 8px; }
+.treatment-choice-list .text-button {
+  border: 1px solid #bdd9e2;
+  border-radius: 20px;
+  padding: 9px 16px;
+  background: #fff;
+  text-decoration: none;
+}
+.treatment-choice-list .text-button[aria-pressed="true"] {
+  background: #137d84;
+  color: #fff;
+  border-color: #137d84;
+}
+.treatment-choice-list .text-button:focus-visible { outline: 3px solid #79c9d3; outline-offset: 2px; }

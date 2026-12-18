@@ -360,11 +360,24 @@ test("failed official extraction is marked so the nationwide loop can advance", 
 test("non-admins, bad media types and unsupported routes fail closed", async () => {
   assert.equal((await setup({ email: "outsider@example.com" })(request("GET", "/api/admin/clinics"))).status, 403);
   assert.equal((await setup()(request("PUT", "/api/admin/clinics/candidate-1", validBody(), "text/plain"))).status, 415);
-  assert.equal((await setup()(request("DELETE", "/api/admin/clinics/candidate-1"))).status, 405);
+  assert.equal((await setup()(request("PATCH", "/api/admin/clinics/candidate-1"))).status, 405);
+  assert.equal((await setup()(request("DELETE", "/api/admin/clinics/candidate-1", {}))).status, 400);
   assert.equal((await setup()(request("GET", "/api/admin/unknown"))).status, 404);
   assert.equal((await setup()(request("POST", "/api/admin/clinics/discover", {
     prefecture: "大阪府", maxPages: 1, confirmed: false
   }))).status, 400);
+});
+
+test('only an administrator with explicit confirmation can remove a clinic',async()=>{
+ const calls=[];
+ const store={remove:async(id,identity)=>{calls.push({id,identity});return {deleted:true};}};
+ const route='/api/admin/clinics/candidate-1';
+ assert.equal((await setup({email:'outsider@example.com',store})(request('DELETE',route,{confirmation:'削除'}))).status,403);
+ assert.equal((await setup({store})(request('DELETE',route,{}))).status,400);
+ assert.equal((await setup({store})(request('DELETE',route,{confirmation:'削除'},'text/plain'))).status,415);
+ assert.equal(calls.length,0);
+ assert.equal((await setup({store})(request('DELETE',route,{confirmation:'削除'}))).status,200);
+ assert.equal(calls.length,1);assert.equal(calls[0].id,'candidate-1');
 });
 
 test("Places preview returns temporary basic information for review", async () => {
