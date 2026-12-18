@@ -5,6 +5,17 @@ const {createPartnerHandler}=require('../clinic-partner-api');
 const {createClinicInvitationSender}=require('../clinic-partner-invitation');
 const {database}=require('./helpers/clinic-partner-memory');
 const admin={uid:'admin'},staff={uid:'new-staff',email:'staff@example.invalid'};
+
+test('approved list includes sent and legacy applications without private import data',async()=>{
+ const db=database();
+ await db.collection('clinicPartnerMembers').doc('sent').set({status:'approved',clinicName:'Sent',email:'sent@example.invalid',loginInvitation:{status:'sent',sentAt:'2026-01-01',attempt:'private'},officialImport:{secret:'private'}});
+ await db.collection('clinicPartnerMembers').doc('legacy').set({status:'approved',clinicName:'Legacy'});
+ await db.collection('clinicPartnerMembers').doc('pending').set({status:'pending'});
+ const list=await createPartnerService(db).approvedApplications();
+ assert.deepEqual(list.map(a=>a.uid).sort(),['legacy','sent']);
+ assert.equal(list.find(a=>a.uid==='sent').loginInvitation.status,'sent');
+ assert.ok(!JSON.stringify(list).includes('private'));
+});
 async function fixture(sender) {
  const db=database();const calls=[];
  const service=createPartnerService(db,{sendLoginInvitation:async email=>{calls.push(email);assert.equal(db.values.get('clinicPartnerMembers/'+staff.uid).status,'approved');if(sender)await sender(email,db);}});

@@ -138,11 +138,29 @@ async function load() {
           })
         : [el("p", "承認待ちの申請はありません。", "empty")]),
     );
-    $("invitation-list").replaceChildren(...(result.invitationApplications || []).map(application => {
+    $("invitation-list").replaceChildren(...((result.approvedApplications || []).length ? result.approvedApplications.map(application => {
       const card = el("section", null, "card user-history-card");
       const status = application.loginInvitation?.status;
-      card.append(el("h2",application.clinicName), el("p",application.email), el("p", status === "sending" ? "承認済み・メール送信中（処理が中断された場合は2分後に再送できます）" : "承認済み・案内メール未送信"));
+      const mailStatus = ({sent:"送信受付済み",sending:"送信処理中",failed:"送信失敗"})[status] || "送信記録なし";
+      card.append(el("h2",application.clinicName), el("p","承認済み / " + mailStatus));
+      const details = el("details");
+      details.append(el("summary","申請・クリニック情報を確認"));
+      const fields = el("dl",null,"rejection-detail-fields");
+      const dateLabel = value => {
+        const date = new Date(value);
+        return value && Number.isFinite(date.getTime()) ? date.toLocaleString("ja-JP",{timeZone:"Asia/Tokyo"}) : "記録なし";
+      };
+      for (const [label,value] of [
+        ["担当者",application.name], ["メールアドレス",application.email], ["電話番号",application.phone],
+        ["郵便番号",application.postalCode], ["住所",application.address],
+        ["公式サイト",application.noWebsite ? "ホームページなし" : application.officialUrl],
+        ["クリニックID",application.clinicId], ["担当者UID",application.uid],
+        ["申請日時",dateLabel(application.appliedAt)], ["承認日時",dateLabel(application.reviewedAt)],
+        ["案内メール送信受付日時",dateLabel(application.loginInvitation?.sentAt)],
+      ]) fields.append(el("dt",label),el("dd",value || "記録なし"));
+      details.append(fields);card.append(details);
       const retry = button("ログイン案内メールを再送", async()=>{
+        if (!confirm("登録済みのメールアドレスにログイン案内を再送しますか？")) return;
         retry.disabled = true;
         try {
           const response = await api("/api/admin/clinic-partners/"+encodeURIComponent(application.uid)+"/login-invitation",{method:"POST"});
@@ -151,7 +169,7 @@ async function load() {
         } catch(e) { message(e.message); } finally {retry.disabled=false;}
       });
       card.append(retry);return card;
-    }));
+    }) : [el("p","承認済みクリニックはありません。","empty")]));
     $("rejection-list").replaceChildren(...(result.rejections?.length
       ? result.rejections.map(application=>button(application.clinicName,()=>openRejectionDetails(application),"rejection-name-button"))
       : [el("p","却下した申請はありません。","empty")]));

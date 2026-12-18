@@ -418,6 +418,21 @@ function createPartnerService(db, {passwordVerifier = passwordState, sendLoginIn
       const snapshot = await db.collection("clinicPartnerMembers").where("status", "==", "approved").limit(100).get();
       return snapshot.docs.map(doc=>doc.data()).filter(application=>application.loginInvitation && application.loginInvitation.status !== "sent");
     },
+    async approvedApplications() {
+      const snapshot = await db.collection("clinicPartnerMembers").where("status", "==", "approved").limit(100).get();
+      return snapshot.docs.map(doc => {
+        const a = doc.data();
+        return {
+          uid: doc.id, clinicId: a.clinicId, clinicName: a.clinicName, name: a.name,
+          email: a.email, phone: a.phone, postalCode: a.postalCode, address: a.address,
+          officialUrl: a.officialUrl, noWebsite: a.noWebsite, appliedAt: a.appliedAt,
+          reviewedAt: a.reviewedAt, loginInvitation: a.loginInvitation && {
+            status: a.loginInvitation.status, sentAt: a.loginInvitation.sentAt,
+            attemptedAt: a.loginInvitation.attemptedAt,
+          },
+        };
+      });
+    },
     sendInvitation,
     sendRejectionMail,
     rejectionMailConfigured:Boolean(sendRejectionNotice),

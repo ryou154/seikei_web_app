@@ -63,7 +63,7 @@ function createPartnerHandler({
         )
           return {
             status: 200,
-            data: { applications: await service.applications(), invitationApplications: await service.invitationApplications(), rejections: await service.rejectedApplications(), rejectionReasons: REJECTION_REASONS, rejectionMailConfigured: service.rejectionMailConfigured },
+            data: { applications: await service.applications(), invitationApplications: await service.invitationApplications(), approvedApplications: await service.approvedApplications(), rejections: await service.rejectedApplications(), rejectionReasons: REJECTION_REASONS, rejectionMailConfigured: service.rejectionMailConfigured },
           };
         const rejectionMailMatch = /^\/api\/admin\/clinic-partners\/rejections\/([a-zA-Z0-9_-]{1,128})\/email$/.exec(p);
         if (rejectionMailMatch && request.method === "POST" && !url.search) return {status:200,data:await service.sendRejectionMail(admin,rejectionMailMatch[1])};
