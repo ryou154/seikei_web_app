@@ -53,7 +53,7 @@ function tokenFailureReason(token, error, code, projectId) {
   return "unclassified-token-verification-error";
 }
 
-async function authorize(request, verifyToken = verifyFirebaseToken, logger = console) {
+async function verifiedClaims(request, verifyToken, logger) {
   const match = /^Bearer ([^\s]+)$/.exec(request.headers.authorization || "");
   if (!match) throw deny(401, "ログインしてください。");
   let claims;
@@ -67,10 +67,33 @@ async function authorize(request, verifyToken = verifyFirebaseToken, logger = co
     logger.warn("Firebase ID token verification failed", { code, reason });
     throw deny(401, "ログインを確認できません。もう一度ログインしてください。");
   }
+  return claims;
+}
+
+async function authorize(request, verifyToken = verifyFirebaseToken, logger = console) {
+  const claims = await verifiedClaims(request, verifyToken, logger);
   if (!claims.uid || claims.email_verified !== true) {
     throw deny(403, "確認メールのリンクを開いて、メールアドレスを確認してください。");
   }
   return { uid: claims.uid, email: claims.email };
+}
+
+// Only the verification mail endpoint may use an unverified account. Its
+// destination is always the current Firebase record, never a request field.
+async function verificationRecipient(request, verify = verifyFirebaseToken, lookup = uid => firebaseAuth.getUser(uid)) {
+  const claims = await verifiedClaims(request, token => verify(token, true), console);
+  if (!claims.uid || !claims.email || claims.email_verified !== false || claims.firebase?.sign_in_provider !== "password") {
+    throw deny(403, "メール確認が必要なアカウントでログインしてください。");
+  }
+  const user = await lookup(claims.uid);
+  if (user.disabled || user.emailVerified || user.email !== claims.email) {
+    throw deny(403, "登録したアカウントで再度ログインしてください。");
+  }
+  return user.email;
+}
+
+function generateVerificationLink(email) {
+  return firebaseAuth.generateEmailVerificationLink(email);
 }
 
 async function verifyFirebaseToken(token, checkRevoked = false) {
@@ -121,4 +144,4 @@ async function getRefreshedFirebaseAuth(now) {
 
 async function authorizeSensitive(request) { return authorize(request, token => verifyFirebaseToken(token, true)); }
 
-module.exports = { authorize, authorizeSensitive };
+module.exports = { authorize, authorizeSensitive, verificationRecipient, generateVerificationLink };

@@ -79,18 +79,32 @@
   nav.append(account);
   container.replaceChildren(nav);
 
+  let avatars;
+  async function syncAccountIcon() {
+    if (!window.AppAuth?.uid) return;
+    try {
+      avatars ||= await import("./profile-avatar.js");
+      updateAccount();
+      await avatars.refreshAvatar();
+    } catch {
+      // Keep the previous icon when offline. Retry on the next visit.
+    }
+  }
   function updateAccount() {
     const auth = window.AppAuth;
     account.hidden = !auth?.signedIn;
     const accountName = auth?.signedIn ? (auth.displayName || auth.email || "ユーザー") : "";
     email.textContent = accountName.length > 18 ? `${accountName.slice(0, 18)}…` : accountName;
     avatar.textContent = "";
-    let savedIcon = "";
-    try { savedIcon = auth?.uid ? localStorage.getItem(`meylon-profile-icon:${auth.uid}`) || "" : ""; } catch {}
-    if (savedIcon) {
+    const profileIcon = avatars?.avatarSource(auth) || auth?.photoURL || auth?.currentUser?.photoURL || "";
+    if (profileIcon) {
       const image = document.createElement("img");
-      image.src = savedIcon;
+      image.src = profileIcon;
       image.alt = "";
+      image.decoding = "async";
+      image.addEventListener("error", () => {
+        if (image.parentNode === avatar) avatar.textContent = accountName.trim().charAt(0).toUpperCase() || "U";
+      });
       avatar.append(image);
     } else {
       avatar.textContent = accountName.trim().charAt(0).toUpperCase() || "U";
@@ -100,10 +114,19 @@
   }
   window.addEventListener("auth-state-changed", updateAccount);
   window.addEventListener("profile-updated", updateAccount);
+  window.addEventListener("app-authorized", syncAccountIcon);
+  window.addEventListener("app-locked", () => avatars?.clearAvatarState());
+  document.addEventListener?.("visibilitychange", () => {
+    if (!document.hidden) void syncAccountIcon();
+  });
+  window.addEventListener("pageshow", event => {
+    if (event?.persisted) void syncAccountIcon();
+  });
   window.addEventListener("storage", (event) => {
-    if (!event.key || event.key.startsWith("meylon-profile-icon:")) updateAccount();
+    if (!event.key || event.key === `meylon-profile-icon:${window.AppAuth?.uid}`) void syncAccountIcon();
   });
   updateAccount();
+  void syncAccountIcon();
 
   function updateCurrentPage() {
     const pageLinks = navigationLinks.filter((link) =>

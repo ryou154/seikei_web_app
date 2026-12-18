@@ -102,7 +102,16 @@
   overflow: visible;
   padding-bottom: 0;
 }
-.quick-prompts { z-index: 1; }
+.quick-prompts {
+  position: fixed;
+  z-index: 55;
+  right: var(--chat-right-inset);
+  bottom: var(--chat-prompts-bottom, 166px);
+  left: var(--chat-right-inset);
+  margin: 0;
+  padding: 8px 0 4px;
+  background: #fff;
+}
 .chat-messages {
   flex: 0 0 auto;
   min-height: 330px;
@@ -131,7 +140,7 @@ body.chat-page::after {
   right: 0;
   bottom: 0;
   left: 0;
-  height: var(--chat-mask-height);
+  top: var(--chat-mask-top, calc(100vh - var(--chat-mask-height)));
   background: #fff;
   pointer-events: none;
 }
@@ -147,6 +156,11 @@ body.chat-page::after {
   .chat-panel { --chat-right-inset: 16px; }
   .chat-summary,
   .quick-prompts { margin-left: 0; margin-right: 0; }
+  .quick-prompts {
+    right: 16px;
+    bottom: calc(var(--chat-prompts-bottom, 190px) + env(safe-area-inset-bottom));
+    left: 16px;
+  }
   .chat-composer { bottom: 10px; }
   .chat-page .navigation-prompts { bottom: 100px; }
   .chat-access-dialog {
@@ -158,4 +172,18 @@ body.chat-page::after {
   .chat-access-dialog p { font-size: 13px; line-height: 1.65; }
   .chat-access-dialog > div { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
   .chat-access-dialog > div button { min-height: 44px; padding: 8px 6px; font-size: 12px; }
+
+  /* Keep generated messages behind the fixed composer on mobile browsers. */
+  body.chat-page::after {
+    z-index: 50;
+    top: var(--chat-mask-top, calc(100vh - var(--chat-mask-height)));
+    height: auto;
+    background: #fff;
+  }
+  .chat-composer {
+    z-index: 60;
+    bottom: calc(10px + env(safe-area-inset-bottom));
+    isolation: isolate;
+    background: #fff;
+  }
 }

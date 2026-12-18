@@ -5,7 +5,9 @@ const isClinicLoginPage = location.pathname === "/clinic-partner-login.html";
 const isClinicEmailLink = isClinicLoginPage && /(?:^|[?&])mode=signIn(?:&|$)/.test(location.search || "");
 const status = document.getElementById("auth-status") || document.getElementById("mypage-status");
 const main = document.getElementById("app-content");
-const isLoginPage = clinicAuthMode === "public" || location.pathname.endsWith("/login.html") ||
+const isEmailActionPage = location.pathname === "/verify-email.html";
+const retryLogin = document.getElementById("retry-login");
+const isLoginPage = clinicAuthMode === "public" || location.pathname.endsWith("/login.html") || location.pathname === "/register.html" ||
   location.pathname === "/index.html" || location.pathname === "/";
 let authorizedUid = null;
 let generation = 0;
@@ -58,6 +60,7 @@ function updateLoginElements(user) {
   if (signedOut) signedOut.hidden = Boolean(user);
   if (signedIn) signedIn.hidden = !user;
   if (verificationActions) verificationActions.hidden = !user || user.emailVerified;
+  if (retryLogin) retryLogin.hidden = true;
   if (account) account.textContent = user?.email || "";
 }
 
@@ -114,7 +117,9 @@ async function authorizeUser(user, forceRefresh = false) {
 async function checkSession(user, forceRefresh = false) {
   const previouslyAuthorizedUid = authorizedUid;
   const currentGeneration = ++generation;
-  lock(user ? (isLoginPage ? "ログイン状態を確認しています…" : "") : "ログインしてください。");
+  const signedOutMessage = location.pathname === "/register.html"
+    ? "登録するメールアドレスとパスワードを入力してください。" : "ログインしてください。";
+  lock(user ? (isLoginPage ? "ログイン状態を確認しています…" : "") : signedOutMessage);
   updateLoginElements(user);
   dispatch("auth-state-changed");
 
@@ -124,7 +129,9 @@ async function checkSession(user, forceRefresh = false) {
     return false;
   }
   if (!user.emailVerified) {
-    if (status) status.textContent = "メールの確認が必要です。確認メールのリンクを開いてから「メール確認後に続ける」を押してください。";
+    if (status) status.textContent = clinicAuthMode
+      ? "メールの確認が必要です。確認メールのリンクを開いてから「メール確認後に続ける」を押してください。"
+      : "確認メールのリンクを開いてください。確認後、この画面に戻ると自動でログインします。";
     completeReady(false);
     if (main) redirectToLogin();
     dispatch("auth-state-changed");
@@ -132,7 +139,7 @@ async function checkSession(user, forceRefresh = false) {
   }
 
   try {
-    const session = await authorizeUser(user, forceRefresh);
+    const session = await authorizeUser(user, forceRefresh || (isLoginPage && !clinicAuthMode));
     if (currentGeneration !== generation || auth.currentUser?.uid !== user.uid) return false;
     if (previouslyAuthorizedUid && previouslyAuthorizedUid !== user.uid && !isClinicEmailLink) {
       lock("アカウントを切り替えました。画面を更新しています…");
@@ -141,6 +148,9 @@ async function checkSession(user, forceRefresh = false) {
       return false;
     }
     authorizedUid = session.uid;
+    // The confirmation page only needs a verified session. Load the plan
+    // on the destination page, without delaying the confirmation redirect.
+    if (isEmailActionPage) return true;
     try {
       if (!window.PlanPolicy) await import("./plan-policy.js");
       await window.PlanPolicy?.initialize?.();
@@ -148,6 +158,7 @@ async function checkSession(user, forceRefresh = false) {
       console.error("Failed to load the account plan", error);
       window.PlanPolicy?.reset?.();
     }
+    if (currentGeneration !== generation || auth.currentUser?.uid !== user.uid) return false;
     if (main) main.hidden = false;
     if (status && isLoginPage) status.textContent = "ログインしました。";
     completeReady(true);
@@ -160,6 +171,7 @@ async function checkSession(user, forceRefresh = false) {
     if (currentGeneration !== generation || auth.currentUser?.uid !== user.uid) return false;
     lock(error.status ? (error.message || "ログインを確認できませんでした。") : safeFailureMessage(error));
     updateLoginElements(user);
+    if (retryLogin) retryLogin.hidden = false;
     if (main) redirectToLogin();
     completeReady(false);
     dispatch("auth-state-changed");
@@ -204,14 +216,17 @@ try {
     get uid() { return authorizedUid; },
     get email() { return auth.currentUser?.email || ""; },
     get displayName() { return auth.currentUser?.displayName || ""; },
+    get photoURL() { return auth.currentUser?.photoURL || ""; },
     get signedIn() { return Boolean(auth.currentUser); },
     get currentUser() { return auth.currentUser || null; },
     get busy() { return busy; },
     get firebaseAuth() { return auth; },
     get firebaseSdk() { return sdk; },
+    get verificationMailEnabled() { return configResponse.headers?.get("X-Verification-Mail") === "smtp"; },
     async refreshSession() {
       const user = auth.currentUser;
       if (user) await sdk.reload(user);
+      if (auth.currentUser !== user) return false;
       return checkSession(auth.currentUser, true);
     },
     async logout() {
@@ -251,7 +266,18 @@ try {
 
   updateLoginElements(auth.currentUser);
   dispatch("auth-state-changed");
-  sdk.onAuthStateChanged(auth, (user) => { void checkSession(user); }, () => {
+  sdk.onAuthStateChanged(auth, (user) => {
+    if (isEmailActionPage) {
+      // The email handler must validate the action and its owner first.
+      if (user?.uid !== authorizedUid) {
+        generation++;
+        authorizedUid = null;
+      }
+      completeReady(false);
+      return;
+    }
+    void checkSession(user);
+  }, () => {
     lock("ログイン状態を読み込めませんでした。ページを再読み込みしてください。");
     completeReady(false);
     dispatch("auth-state-changed");

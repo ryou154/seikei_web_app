@@ -78,6 +78,22 @@ function normalizeProfile(input) {
   }
   return { residencePrefecture };
 }
+// The client crops and downsizes local PNG/JPEG/WebP files before uploading.
+// Store only a decoded, re-encoded thumbnail, never a user-supplied URL.
+async function normalizeAvatar(value) {
+  const invalid = () => new InputError("プロフィール画像を確認してください。");
+  if (typeof value !== "string" || !value.startsWith("data:image/png;base64,")) throw invalid();
+  const { buffer } = require("./image-store").parseImage(value);
+  if (buffer.length < 33 || buffer.toString("ascii", 12, 16) !== "IHDR" ||
+      buffer.readUInt32BE(16) !== 256 || buffer.readUInt32BE(20) !== 256) throw invalid();
+  const { loadImage, createCanvas } = require("@napi-rs/canvas");
+  let image;
+  try { image = await loadImage(buffer); } catch { throw invalid(); }
+  if (image.width !== 256 || image.height !== 256) throw invalid();
+  const canvas = createCanvas(256, 256);
+  canvas.getContext("2d").drawImage(image, 0, 0);
+  return canvas.toDataURL("image/png");
+}
 function normalizePlan(input, previous = null, now = Date.now()) {
   if (!object(input)) throw new InputError("プランを選択してください。");
   const previousType = effectivePlanType(previous, now);
@@ -200,6 +216,23 @@ function createStore(db, { getPolicy = getPlanPolicy } = {}) {
       return profile;
     },
     async deleteProfile(uid) { await ref(uid, "profile").delete(); },
+    async avatar(uid) {
+      const snapshot = await ref(uid, "avatar").get();
+      return { avatar: snapshot.data()?.avatar ?? null, initialized: snapshot.exists };
+    },
+    async saveAvatar(uid, avatar, migrate = false) {
+      const target = ref(uid, "avatar");
+      // Keep an explicit null after removal so older devices cannot restore it.
+      return db.runTransaction(async tx => {
+        if (migrate) {
+          const existing = await tx.get(target);
+          if (existing.exists) return { avatar: existing.data().avatar, initialized: true };
+        }
+        tx.set(target, { avatar });
+        return { avatar, initialized: true };
+      });
+    },
+    async deleteAvatar(uid) { await ref(uid, "avatar").delete(); },
     async plan(uid) { return (await ref(uid, "subscription").get()).data()?.plan || null; },
     async savePlan(uid, plan) {
       await ref(uid, "subscription").set({ schemaVersion: 1, plan });
@@ -382,6 +415,15 @@ function createAccountHandler({ authenticate = authorize, getStore, deleteImages
     try {
       const access = await authenticate(request);
       const url = new URL(request.url, "http://localhost");
+      if (url.pathname === "/api/account/avatar" && !url.search) {
+        const database = getStore();
+        if (request.method === "GET") return { status: 200, data: await database.avatar(access.uid) };
+        if (request.method === "DELETE") return { status: 200, data: await database.saveAvatar(access.uid, null) };
+        if (request.method !== "PUT") return { status: 405, data: { error: "Method not allowed" } };
+        const input = await readBody(request, { maxBytes: 384 * 1024 });
+        const avatar = await normalizeAvatar(input.avatar);
+        return { status: 200, data: await database.saveAvatar(access.uid, avatar, input.migrate === true) };
+      }
       const match = /^\/api\/account\/(profile|settings|history|plan|usage)(?:\/([a-zA-Z0-9-]{16,64}))?$/.exec(url.pathname);
       if (!match || url.search || (["profile", "settings"].includes(match[1]) && match[2])) return { status: 404, data: { error: "Not found" } };
       const [, resource, id] = match;

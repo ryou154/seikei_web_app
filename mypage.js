@@ -1,3 +1,5 @@
+import { avatarSource } from "./profile-avatar.js";
+
 const status = document.getElementById("mypage-status");
 const content = document.getElementById("app-content");
 const byId = (id) => document.getElementById(id);
@@ -102,8 +104,12 @@ function setProfileEditing(value) {
   if (hint) hint.hidden = !value;
 }
 
-function iconStorageKey(uid) { return `meylon-profile-icon:${uid}`; }
 function phoneStorageKey(uid) { return `meylon-profile-phone:${uid}`; }
+
+window.addEventListener("profile-updated", () => {
+  const auth = window.AppAuth;
+  if (auth?.uid) renderProfileIcon(avatarSource(auth), auth.displayName);
+});
 
 function renderProfileIcon(dataUrl, displayName = "") {
   const preview = byId("profile-icon-preview");
@@ -168,9 +174,7 @@ async function showUser(user) {
   let savedPhone = "";
   try { savedPhone = localStorage.getItem(phoneStorageKey(user.uid)) || ""; } catch { /* storage may be unavailable */ }
   byId("phone-number").value = savedPhone;
-  let savedIcon = null;
-  try { savedIcon = localStorage.getItem(iconStorageKey(user.uid)); } catch { /* storage may be unavailable */ }
-  renderProfileIcon(savedIcon, user.displayName || "");
+  renderProfileIcon(avatarSource(window.AppAuth), user.displayName || "");
   byId("account-email").value = user.email || "";
   byId("profile-user-id").value = user.uid || "";
   content.hidden = false;
@@ -295,6 +299,7 @@ async function initialize() {
         if (!response.ok) throw new Error("アカウントを削除できませんでした。再認証してから再試行してください。");
         const result = await response.json().catch(() => ({}));
         if (result.deleted !== true) throw new Error("削除結果を確認できませんでした。時間をおいて再試行してください。");
+        try { localStorage.removeItem(`meylon-profile-icon:${user.uid}`); } catch { /* No local cache. */ }
         setStatus("delete-status", "アカウントを削除しました。ログイン画面へ移動します。");
         byId("display-name").value = "";
         byId("account-email").value = "";

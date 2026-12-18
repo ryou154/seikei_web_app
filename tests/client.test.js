@@ -6,8 +6,9 @@ const vm = require("node:vm");
 
 // Run the complete client with fake Firebase/network boundaries. No real emails,
 // passwords or accounts are created by these tests.
-async function setup(page = "/app.html", configOk = true, existingUser = null) {
+async function setup(page = "/app.html", configOk = true, existingUser = null, smtp = false) {
   const nodes = new Map();
+  const docEvents = {};
   function makeNode(id = "") {
     return {
       id, hidden: id === "app-content", disabled: id === "auth-controls", textContent: "", value: "",
@@ -19,14 +20,15 @@ async function setup(page = "/app.html", configOk = true, existingUser = null) {
   }
   const document = {
     body: { dataset: { authPage: page === "/register.html" ? "register" : page === "/reset-password.html" ? "reset" : "login" } },
+    addEventListener(type, fn) { docEvents[type] = fn; },
     querySelector() { return null; },
     createElement() { return makeNode(); },
     getElementById(id) {
-    if (id === "app-content" && page === "/login.html") return null;
+    if (id === "app-content" && ["/login.html", "/register.html", "/verify-email.html"].includes(page)) return null;
     if (!nodes.has(id)) nodes.set(id, makeNode(id));
     return nodes.get(id);
   } };
-  const defaultAuth = { currentUser: existingUser };
+  const defaultAuth = { currentUser: existingUser, app: { options: { authDomain: "project.firebaseapp.com", projectId: "project", apiKey: "configured-key" } } };
   let auth = defaultAuth;
   const state = { redirects: [], reloads: 0, verificationEmails: 0, resets: 0, status: 200, sessionStatuses: [], sessionTokens: [], initializations: 0, signOuts: 0, signOutError: false, googleError: "auth/popup-blocked" };
   let observer;
@@ -36,8 +38,15 @@ async function setup(page = "/app.html", configOk = true, existingUser = null) {
     setPersistence: async (target, persistence) => { state.persistence = persistence; assert.equal(target, auth); },
     GoogleAuthProvider: class { setCustomParameters() {} },
     onAuthStateChanged: (_auth, callback) => { observer = callback; },
-    reload: async () => {},
-    sendEmailVerification: async () => { state.verificationEmails++; },
+    reload: async user => { if (state.verified) user.emailVerified = true; },
+    sendEmailVerification: async (_user, settings) => { state.verificationEmails++; state.settings = settings; },
+    createUserWithEmailAndPassword: async () => {
+      const user = { uid: "new", email: "member@example.com", emailVerified: false,
+        getIdToken: async force => { state.sessionTokens.push(Boolean(force)); return "token"; } };
+      auth.currentUser = user;
+      observer(user);
+      return { user };
+    },
     sendPasswordResetEmail: async () => { state.resets++; },
     signInWithEmailAndPassword: async () => { throw { code: "auth/invalid-credential" }; },
     signInWithPopup: async () => { throw { code: state.googleError }; },
@@ -51,8 +60,8 @@ async function setup(page = "/app.html", configOk = true, existingUser = null) {
   const events = [];
   const windowListeners = {};
   const context = vm.createContext({
-    document, Headers, Event, AbortController, setTimeout, clearTimeout, URLSearchParams,
-    location: { pathname: page, replace(url) { state.redirects.push(url); }, reload() { state.reloads++; } },
+    document, Headers, Event, AbortController, setTimeout, clearTimeout, URLSearchParams, URL,
+    location: { origin: "https://app.example", pathname: page, replace(url) { state.redirects.push(url); }, reload() { state.reloads++; } },
     window: {
       dispatchEvent(event) { events.push(event.type); for (const listener of windowListeners[event.type] || []) listener(event); },
       addEventListener(type, listener) { (windowListeners[type] ||= []).push(listener); },
@@ -61,8 +70,9 @@ async function setup(page = "/app.html", configOk = true, existingUser = null) {
     },
     importSDK: async (url) => url.endsWith("firebase-app.js") ? { initializeApp: (_config, name) => { state.initializations++; state.appName = name; return { name }; } } : sdk,
     fetch: async (url, options = {}) => url === "/api/firebase-config"
-      ? { ok: configOk, json: async () => ({}) }
+      ? { ok: configOk, headers: new Headers(smtp ? {"X-Verification-Mail":"smtp"} : {}), json: async () => ({}) }
       : (() => {
+          if (url === "/api/verification-email") state.sent = options;
           const status = url === "/api/session" && state.sessionStatuses.length ? state.sessionStatuses.shift() : state.status;
           return { ok: status === 200, status, json: async () => ({ uid: auth.currentUser?.uid, error: "利用対象ではありません。" }) };
         })()
@@ -70,10 +80,34 @@ async function setup(page = "/app.html", configOk = true, existingUser = null) {
   const source = fs.readFileSync(path.join(__dirname, "../auth-core.js"), "utf8").replaceAll("import(", "importSDK(");
   await new vm.Script(`(async () => {${source}\n})()`).runInContext(context);
   const loginSource = fs.readFileSync(path.join(__dirname, "../login-page.js"), "utf8");
-  new vm.Script(`(async () => {${loginSource}\n})()`).runInContext(context);
+  if (page !== "/verify-email.html") new vm.Script(`(async () => {${loginSource}\n})()`).runInContext(context);
   const flush = async () => { await new Promise(setImmediate); };
   return {
     node: document.getElementById, defaultAuth, state, events, api: context.window.AppAuth,
+    async returnToTab() {
+      docEvents.visibilitychange();
+      context.window.dispatchEvent(new Event("focus"));
+      context.window.dispatchEvent(new Event("pageshow"));
+      await flush();
+    },
+    async action(query, options = {}) {
+      const source = fs.readFileSync(path.join(__dirname, "../verify-email.js"), "utf8").replace('await import("./auth-core.js");', "");
+      const actionUrl = new URL(query, "https://app.example/verify-email.html");
+      context.location.search = actionUrl.search;
+      context.location.hash = actionUrl.hash;
+      context.history = { replaceState(_state, _title, target) { state.cleanUrl = target; } };
+      sdk.checkActionCode = async () => ({
+        operation: options.operation || "VERIFY_EMAIL", data: { email: options.email || "member@example.com" }
+      });
+      sdk.applyActionCode = async (_auth, code) => {
+        if (options.error) throw {code: options.error};
+        state.applied = code;
+        state.verified = true;
+      };
+      await new vm.Script(`(async (setTimeout) => {${source}\n})(delay)`).runInContext(Object.assign(context, {
+        delay: (fn, ms) => { state.continue = fn; state.ms = ms; }
+      }));
+    },
     async signedOut() {
       auth.currentUser = null;
       observer(null);
@@ -99,6 +133,143 @@ test("unverified account stays locked and can request a verification email", asy
   assert.equal(app.api.uid, null);
   await app.click("verification-send");
   assert.equal(app.state.verificationEmails, 1);
+});
+
+test("registration and resend use a fixed verification return URL, then Safari focus signs in once", async () => {
+  const app = await setup("/register.html");
+  await app.signedOut();
+  app.node("terms-agreement").checked = true;
+  app.node("auth-password").value = "fake-password";
+  await app.click("email-register");
+  assert.equal(app.node("auth-password").value, "");
+  assert.equal(app.node("auth-signed-in").hidden, false);
+  assert.equal(app.node("verification-actions").hidden, false);
+  assert.equal(app.state.settings.url, "https://app.example/verify-email.html?confirmed=1");
+  await app.click("verification-send");
+  assert.equal(app.state.verificationEmails, 2);
+  assert.equal(app.state.settings.url, "https://app.example/verify-email.html?confirmed=1");
+  await app.returnToTab();
+  assert.deepEqual(app.state.redirects, []);
+  app.state.verified = true;
+  await app.returnToTab();
+  assert.deepEqual(app.state.sessionTokens, [true]);
+  assert.deepEqual(app.state.redirects, ["/home.html"]);
+});
+
+test("an unverified session on the login page rechecks on return and respects server denial", async () => {
+  const app = await setup("/login.html");
+  await app.login("new", false);
+  app.state.status = 403;
+  app.state.verified = true;
+  await app.returnToTab();
+  assert.deepEqual(app.state.sessionTokens, [true]);
+  assert.equal(app.api.uid, null);
+  assert.deepEqual(app.state.redirects, []);
+  assert.equal(app.node("retry-login").hidden, false);
+  app.state.status = 200;
+  await app.click("retry-login");
+  assert.equal(app.node("retry-login").hidden, true);
+  assert.deepEqual(app.state.redirects, ["/home.html"]);
+});
+
+test("the SMTP route never sends a password, recipient or a second Firebase email", async () => {
+  const app = await setup("/login.html", true, null, true);
+  await app.login("new", false);
+  await app.click("verification-send");
+  assert.equal(app.state.sent.headers.Authorization, "Bearer token");
+  assert.equal(app.state.sent.body, undefined);
+  assert.equal(app.state.verificationEmails, 0);
+  app.state.status = 429;
+  await app.click("verification-send");
+  assert.match(app.node("auth-status").textContent, /再送/);
+  assert.equal(app.state.verificationEmails, 0);
+});
+
+test("pasting a verification link keeps only its code and never follows another origin", async () => {
+  const app = await setup("/register.html");
+  await app.login("new", false);
+  const field = app.node("verification-url");
+  for (const url of ["https://other.example/__/auth/action?mode=verifyEmail&oobCode=xyz",
+    "https://project.firebaseapp.com/__/auth/action?mode=resetPassword&oobCode=xyz"]) {
+    field.value = url;
+    await app.click("verification-paste", "submit");
+    assert.deepEqual(app.state.redirects, []);
+  }
+  for (const url of ["https://project.firebaseapp.com/__/auth/action?mode=verifyEmail&amp;oobCode=xyz&continueUrl=https://other.example",
+    "https://app.example/verify-email.html#mode=verifyEmail&oobCode=xyz"]) {
+    field.value = url;
+    await app.click("verification-paste", "submit");
+    assert.equal(field.value, "");
+    assert.equal(app.state.redirects.pop(), "/verify-email.html#mode=verifyEmail&oobCode=xyz");
+  }
+});
+
+test("the action tab applies only verification codes, refreshes the token and opens home after the delay", async () => {
+  for (const prefix of ["?", "#", "?source=mail#"]) {
+    const app = await setup("/verify-email.html");
+    await app.login("alice", false);
+    await app.action(prefix + "mode=verifyEmail&oobCode=abc&continueUrl=https://other.example");
+    assert.equal(app.state.cleanUrl, "/verify-email.html");
+    assert.equal(app.state.applied, "abc");
+    assert.deepEqual(app.state.sessionTokens, [true]);
+    assert.deepEqual(app.state.redirects, []);
+    assert.equal(app.state.ms, 2500);
+    app.state.continue();
+    assert.deepEqual(app.state.redirects, ["/home.html"]);
+  }
+});
+
+test("Firebase's built-in continue button rechecks the session without reusing a code", async () => {
+  for (const verified of [false, true]) {
+    const app = await setup("/verify-email.html");
+    await app.login("alice", false);
+    app.state.verified = verified;
+    await app.action("?confirmed=1");
+    assert.equal(app.state.applied, undefined);
+    app.state.continue?.();
+    assert.deepEqual(app.state.redirects, verified ? ["/home.html"] : []);
+  }
+});
+
+test("an invalid link, wrong session, server rejection or switch cannot authorize another user", async () => {
+  for (const options of [{operation:"PASSWORD_RESET"}, {error:"auth/expired-action-code"},
+    {email:"other@example.com"}, {denied:true}, {switch:true}]) {
+    const app = await setup("/verify-email.html");
+    await app.login("alice", false);
+    if (options.denied) app.state.status = 403;
+    await app.action("?mode=verifyEmail&oobCode=abc", options);
+    if (options.switch) await app.login("bob", true);
+    app.state.continue?.();
+    if (options.operation || options.email) assert.equal(app.state.applied, undefined);
+    assert.deepEqual(app.state.redirects, []);
+    assert.equal(app.api.uid, null);
+  }
+});
+
+test("a browser without the original session completes verification and goes to login", async () => {
+  const app = await setup("/verify-email.html");
+  await app.signedOut();
+  await app.action("?mode=verifyEmail&oobCode=abc");
+  assert.equal(app.state.applied, "abc");
+  app.state.continue();
+  assert.deepEqual(app.state.redirects, ["/login.html"]);
+  assert.deepEqual(app.state.sessionTokens, []);
+});
+
+test("password reset and clinic verification are handled by the original Firebase widget", async () => {
+  for (const query of ["mode=resetPassword&continueUrl=https://other.example",
+    "mode=verifyEmail&continueUrl=https://app.example/clinic-partner-register.html"]) {
+    const app = await setup("/verify-email.html");
+    await app.signedOut();
+    await app.action("?" + query + "&oobCode=abc&apiKey=other-project");
+    const target = new URL(app.state.redirects[0]);
+    assert.equal(target.origin, "https://project.firebaseapp.com");
+    assert.equal(target.pathname, "/__/auth/action");
+    assert.equal(target.searchParams.get("apiKey"), "configured-key");
+    assert.equal(target.searchParams.get("oobCode"), "abc");
+    assert.equal(target.searchParams.get("continueUrl"), query.startsWith("mode=reset") ? null : "https://app.example/clinic-partner-register.html");
+    assert.equal(app.state.applied, undefined);
+  }
 });
 
 test("protected page waits for auth then redirects signed-out visitors", async () => {

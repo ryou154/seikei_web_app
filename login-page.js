@@ -16,6 +16,9 @@ function messageFor(error) {
     "auth/configuration-not-found": "Firebase認証の設定を確認できません。管理者へ連絡してください。",
     "auth/network-request-failed": "Google/Firebase認証サーバーとの通信に失敗しました。Chromeの通常タブで開き直し、通信できる状態で再試行してください。",
     "auth/unauthorized-domain": "このアドレスはFirebase Authenticationの承認済みドメインに登録されていません。プロジェクト管理者に設定を依頼してください。",
+    "auth/unauthorized-continue-uri": "確認メールの戻り先を利用できません。管理者にお問い合わせください。",
+    "verification/send-failed": "確認メールを送信できませんでした。時間をおいて「確認メールを再送する」を押してください。",
+    "verification/rate-limit": "確認メールの送信回数が上限に達しました。時間をおいてから再送してください。",
     "auth/operation-not-allowed": "FirebaseでGoogleログインが有効になっていません。プロジェクト管理者に確認してください。"
   };
   const message = messages[error?.code] || "操作を完了できませんでした。時間をおいて再試行してください。";
@@ -41,9 +44,13 @@ try {
   const authPage = document.body.dataset.authPage || "login";
   let busy = false;
   let ready = false;
+  let pendingUid = null;
 
   function updateControls() {
     if (controls) controls.disabled = busy || appAuth.busy || !ready;
+    const user = auth.currentUser;
+    if (!user || appAuth.uid || user.uid !== pendingUid) pendingUid = null;
+    if (user && !user.emailVerified) pendingUid = user.uid;
   }
   window.addEventListener("auth-state-changed", updateControls);
 
@@ -59,6 +66,55 @@ try {
       updateControls();
     }
   }
+
+  async function sendVerification(user) {
+    if (appAuth.verificationMailEnabled) {
+      const token = await user.getIdToken();
+      const response = await fetch("/api/verification-email", {
+        method: "POST", headers: { Authorization: `Bearer ${token}` }, redirect: "error"
+      });
+      if (!response.ok) throw { code: response.status === 429 ? "verification/rate-limit" : "verification/send-failed" };
+    } else {
+      await sdk.sendEmailVerification(user, {
+        url: location.origin + "/verify-email.html?confirmed=1",
+        handleCodeInApp: false
+      });
+    }
+    if (auth.currentUser === user && !appAuth.uid) {
+      status.textContent = "確認メールを送りました。メールのリンクを開いてください。確認後、この画面に戻ると自動でログインします。";
+    }
+  }
+
+  // Safari may restore the original tab without firing onAuthStateChanged.
+  function resumeVerification() {
+    if (!ready || busy || appAuth.busy || appAuth.uid || document.hidden ||
+        !pendingUid || pendingUid !== auth.currentUser?.uid) return;
+    return run(() => appAuth.refreshSession());
+  }
+  if (authPage === "login" || authPage === "register") {
+    document.addEventListener("visibilitychange", resumeVerification);
+    window.addEventListener("pageshow", resumeVerification);
+    window.addEventListener("focus", resumeVerification);
+  }
+
+  document.getElementById("verification-paste")?.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const field = document.getElementById("verification-url");
+    try {
+      const url = new URL(field.value.trim().replace(/&amp;/g, "&"));
+      const ownPage = url.origin === location.origin && url.pathname === "/verify-email.html";
+      const domains = [auth.app.options.authDomain, auth.app.options.projectId + ".firebaseapp.com"];
+      const firebasePage = domains.some(domain => url.origin === "https://" + domain) && url.pathname === "/__/auth/action";
+      const params = ownPage && !url.searchParams.has("mode") ? new URLSearchParams(url.hash.slice(1)) : url.searchParams;
+      const code = params.get("oobCode");
+      if ((!ownPage && !firebasePage) || params.get("mode") !== "verifyEmail" || !code) throw new Error();
+      field.value = "";
+      // Never navigate to pasted URLs or forward arbitrary return destinations.
+      location.replace("/verify-email.html#mode=verifyEmail&oobCode=" + encodeURIComponent(code));
+    } catch {
+      status.textContent = "確認メールに記載されたURLを先頭の https:// から最後まで貼り付けてください。";
+    }
+  });
 
   document.getElementById("google-login")?.addEventListener("click", () => run(async () => {
     const provider = new sdk.GoogleAuthProvider();
@@ -135,8 +191,7 @@ try {
     run(async () => {
       const { user } = await sdk.createUserWithEmailAndPassword(auth, document.getElementById("auth-email").value.trim(), document.getElementById("auth-password").value);
       document.getElementById("auth-password").value = "";
-      await sdk.sendEmailVerification(user);
-      status.textContent = "確認メールを送りました。メールのリンクを開いてから「メール確認後に続ける」を押してください。";
+      await sendVerification(user);
     });
   });
 
@@ -149,19 +204,17 @@ try {
     });
   });
 
-  document.getElementById("verification-send")?.addEventListener("click", () => run(async () => {
-    await sdk.sendEmailVerification(auth.currentUser);
-    status.textContent = "確認メールを送りました。受信箱・迷惑メールフォルダを確認してください。";
-  }));
+  document.getElementById("verification-send")?.addEventListener("click", () => run(() => sendVerification(auth.currentUser)));
 
-  document.getElementById("verification-check")?.addEventListener("click", () => run(async () => {
-    await appAuth.refreshSession();
-  }));
+  for (const id of ["verification-check", "retry-login"]) {
+    document.getElementById(id)?.addEventListener("click", () => run(() => appAuth.refreshSession()));
+  }
 
   document.getElementById("logout")?.addEventListener("click", () => appAuth.logout());
   await appAuth.ready;
   ready = true;
   updateControls();
+  if (authPage === "login" || authPage === "register") resumeVerification();
 } catch {
   const status = document.getElementById("auth-status");
   if (status) status.textContent = "ログイン画面を読み込めませんでした。ページを再読み込みしてください。";

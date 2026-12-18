@@ -18,6 +18,7 @@ const { getPlanPolicy, resolvePlanContext } = require("./plan-policy");
 const { createPlanAdminHandler, getConfiguredPlanCatalog } = require("./admin-plan-store");
 const firebaseConfig = require("./firebase-config");
 const firestore = new Firestore({ projectId: process.env.FIREBASE_PROJECT_ID || firebaseConfig.projectId, databaseId: "(default)" });
+const sendVerification = require("./verification-mail").createVerificationMailer(firestore);
 const partnerLive = process.env.CLINIC_PARTNER_ENABLE_FIRESTORE === "true";
 const partnerSandboxId = process.env.CLINIC_PARTNER_SANDBOX_ID || "";
 const partnerFirestore = partnerSandboxId ? new Firestore({projectId: process.env.FIREBASE_PROJECT_ID || firebaseConfig.projectId, databaseId: "(default)", preferRest: true}) : firestore;
@@ -208,7 +209,13 @@ const server = http.createServer(async (request, response) => {
       return;
     }
     if (request.method === "GET" && request.url === "/api/firebase-config") {
+      if (sendVerification) response.setHeader("X-Verification-Mail", "smtp");
       sendJson(response, 200, firebaseConfig);
+      return;
+    }
+    if (request.method === "POST" && request.url === "/api/verification-email" && sendVerification) {
+      const status = await sendVerification(request);
+      sendJson(response, status, { sent: status === 200 });
       return;
     }
     if (request.method === "GET" && request.url === "/api/session") {
@@ -763,6 +770,7 @@ function serveStatic(request, response) {
     response.writeHead(302, {Location:target+(urlPath === '/clinic-booking-demo.html' && clinic ? '?clinic='+encodeURIComponent(clinic) : ''),'Cache-Control':'no-store'});response.end();return;
   }
   const publicFiles = new Set([
+    "/verify-email.html", "/verify-email.js", "/profile-avatar.js",
     "/", "/index.html", "/login.html", "/home.html", "/home.js", "/home.css", "/app.html", "/mypage.html", "/mypage.js", "/mypage-model.js", "/mypage.css", "/style.css", "/script.js", "/auth-client.js", "/auth-core.js", "/login-page.js",
     ...CLINIC_PARTNER_PUBLIC_FILES,
     "/clinics.html", "/clinic-search.js", "/clinic-search.css", "/account-data.js", "/face-analysis.js", "/input-guard.js", "/simulation-adjustments.js", "/history.html", "/history-page.js", "/history-page.css", "/register.html", "/reset-password.html", "/help.html", "/help.js", "/help.css", "/admin-clinics.html", "/admin-clinics.js", "/admin-clinics.css", "/data/clinics.js", "/data/clinic-details.js", "/chat.css",
@@ -803,7 +811,7 @@ function serveStatic(request, response) {
     response.writeHead(200, {
       "Content-Type": mimeTypes[path.extname(filePath)] || "application/octet-stream",
       "X-Content-Type-Options": "nosniff",
-      "Cache-Control": "no-cache"
+      "Cache-Control": urlPath === "/verify-email.html" ? "no-store" : "no-cache"
     });
     response.end(servedContent);
   });

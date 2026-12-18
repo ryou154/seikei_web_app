@@ -7,10 +7,25 @@ const input = document.getElementById("chat-input");
 const imageInput = document.getElementById("chat-image");
 const status = document.getElementById("chat-status");
 const summary = document.getElementById("chat-summary");
+const quickPrompts = document.querySelector(".quick-prompts");
 const conversation = [];
 const chatSimulationRequestKey = "meylon-chat-simulation-request";
 document.querySelector('[data-prompt^="鼻"]')?.replaceChildren("鼻の整形");
 document.querySelector('[data-prompt^="二重"]')?.replaceChildren("目の整形");
+function updateQuickPrompts() {
+  if (!quickPrompts) return;
+  const isInitialChat = Boolean(messages.querySelector(".chat-message-welcome"));
+  quickPrompts.hidden = !isInitialChat;
+  document.querySelector(".chat-panel")?.classList.toggle("chat-started", !isInitialChat);
+}
+function updateComposerDock() {
+  const composer = document.querySelector(".chat-composer");
+  if (!composer) return;
+  const rect = composer.getBoundingClientRect();
+  const promptBottom = Math.max(0, window.innerHeight - rect.top + 12);
+  document.documentElement.style.setProperty("--chat-mask-top", `${Math.max(0, Math.floor(rect.top - 8))}px`);
+  document.documentElement.style.setProperty("--chat-prompts-bottom", `${Math.ceil(promptBottom)}px`);
+}
 // 生成中の状態は入力欄ではなく、会話の表示領域に置く。
 messages.append(status);
 status.classList.add("chat-generating-status");
@@ -49,6 +64,7 @@ function renderChatHistory() {
       conversation.forEach((message) => addMessage(message.role, message.text));
       summary.hidden = conversation.at(-1)?.role !== "assistant";
       historyPanel.hidden = true;
+      updateQuickPrompts();
     });
     list.append(button);
   });
@@ -56,7 +72,7 @@ function renderChatHistory() {
 }
 function saveChatHistory() { const messagesToSave = conversation.filter((message) => message.role === "user" || message.role === "assistant").slice(-20); if (!messagesToSave.length) return; const history = readChatHistory().filter((entry) => entry.id !== currentChatId); const title = messagesToSave.find((message) => message.role === "user")?.text || "相談履歴"; history.unshift({ id: currentChatId, title: title.slice(0, 28), messages: messagesToSave, updatedAt: Date.now() }); try { localStorage.setItem(chatHistoryKey, JSON.stringify(history)); } catch {} renderChatHistory(); }
 historyToggle.addEventListener("click", () => { historyPanel.hidden = !historyPanel.hidden; if (!historyPanel.hidden) renderChatHistory(); });
-newChatButton.addEventListener("click", () => { saveChatHistory(); currentChatId = `chat-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`; conversation.splice(0, conversation.length); messages.replaceChildren(status); status.textContent = ""; summary.hidden = true; input.value = ""; imageInput.value = ""; historyPanel.hidden = true; addMessage("assistant", "何を相談しましょうか？", true); input.focus(); });
+newChatButton.addEventListener("click", () => { saveChatHistory(); currentChatId = `chat-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`; conversation.splice(0, conversation.length); messages.replaceChildren(status); status.textContent = ""; summary.hidden = true; input.value = ""; imageInput.value = ""; historyPanel.hidden = true; addMessage("assistant", "何を相談しましょうか？", true); updateQuickPrompts(); input.focus(); });
 const accessDialog = document.createElement("dialog");
 accessDialog.className = "chat-access-dialog";
 accessDialog.style.cssText = "border:1px solid #cfe3ea;border-radius:12px;padding:28px;max-width:460px;color:#173c4e;box-shadow:0 20px 60px rgba(23,60,78,.2)";
@@ -140,7 +156,7 @@ async function sendChat(event) {
   summary.hidden = true;
   const image = await readImage();
   const operationId = globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2, 18)}`;
-  conversation.push({ role: "user", text }); messages.querySelector(".chat-message-welcome")?.remove(); addMessage("user", image ? `${text}\n（顔画像を添付）` : text); messages.append(status); input.value = ""; imageInput.value = ""; status.textContent = "回答を生成しています…";
+  conversation.push({ role: "user", text }); messages.querySelector(".chat-message-welcome")?.remove(); updateQuickPrompts(); addMessage("user", image ? `${text}\n（顔画像を添付）` : text); messages.append(status); input.value = ""; imageInput.value = ""; status.textContent = "回答を生成しています…";
   try {
     const response = await window.AppAuth.fetch("/api/gemini-chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ operationId, messages: conversation, image }) });
     const data = await response.json();
@@ -156,6 +172,11 @@ async function sendChat(event) {
   finally { await refreshChatUsage(); }
 }
 addMessage("assistant", "何を相談しましょうか？", true);
+updateQuickPrompts();
+updateComposerDock();
+window.addEventListener("resize", updateComposerDock);
+window.visualViewport?.addEventListener("resize", updateComposerDock);
+if (window.ResizeObserver) new ResizeObserver(updateComposerDock).observe(document.querySelector(".chat-composer"));
 document.querySelectorAll("[data-prompt]").forEach((button) => button.addEventListener("click", () => { input.value = button.dataset.prompt; input.focus(); }));
 document.getElementById("chat-simulate")?.addEventListener("click", () => {
   const assistantMessages = conversation.filter((message) => message.role === "assistant").map((message) => message.text.trim()).filter(Boolean);
