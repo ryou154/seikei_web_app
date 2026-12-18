@@ -202,7 +202,7 @@ function createPartnerService(db, {passwordVerifier = passwordState, sendLoginIn
       if (!application || application.status !== "approved") fail("承認済みの担当者だけに案内メールを送信できます。", 409);
       const previous = application.loginInvitation;
       if (previous?.status === "sending" && Date.now() - Date.parse(previous.attemptedAt) < 120000) return null;
-      if (previous?.status === "sent" && Date.now() - Date.parse(previous.sentAt) < 60000) fail("再送は1分以上あけてください。", 429);
+        if (["sent", "smtp_accepted"].includes(previous?.status) && Date.now() - Date.parse(previous.sentAt) < 60000) fail("再送は1分以上あけてください。", 429);
       const invitation = { status:"sending", attempt, attemptedAt:new Date().toISOString(), actorUid:admin.uid };
       tx.update(mr, {loginInvitation:invitation});
       return {email:application.email, invitation};
@@ -214,7 +214,7 @@ function createPartnerService(db, {passwordVerifier = passwordState, sendLoginIn
       await sendLoginInvitation(claimed.email);
       sent = true;
     } catch { /* Keep approval; expose a retry without provider secrets. */ }
-    const loginInvitation = { ...claimed.invitation, status:sent ? "sent" : "failed", ...(sent ? {sentAt:new Date().toISOString()} : {}) };
+    const loginInvitation = { ...claimed.invitation, status:sent ? "smtp_accepted" : "failed", ...(sent ? {sentAt:new Date().toISOString()} : {}) };
     await db.runTransaction(async tx => {
       const application = (await tx.get(mr)).data();
       if (application?.status === "approved" && application.loginInvitation?.attempt === attempt) tx.update(mr, {loginInvitation});
@@ -416,7 +416,7 @@ function createPartnerService(db, {passwordVerifier = passwordState, sendLoginIn
     },
     async invitationApplications() {
       const snapshot = await db.collection("clinicPartnerMembers").where("status", "==", "approved").limit(100).get();
-      return snapshot.docs.map(doc=>doc.data()).filter(application=>application.loginInvitation && application.loginInvitation.status !== "sent");
+        return snapshot.docs.map(doc=>doc.data()).filter(application=>application.loginInvitation && !["sent", "smtp_accepted"].includes(application.loginInvitation.status));
     },
     async approvedApplications() {
       const snapshot = await db.collection("clinicPartnerMembers").where("status", "==", "approved").limit(100).get();

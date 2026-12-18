@@ -123,8 +123,8 @@ async function load() {
                 });
                 await load();
                 message(
-                  reviewed.loginInvitation?.status === "sent"
-                    ? "承認し、登録メールアドレスへのログイン案内メールの送信を受け付けました。"
+                  reviewed.loginInvitation?.status === "smtp_accepted"
+                      ? "承認し、ログイン案内メールはSMTPサーバーに受理されました。受信箱への到達は未確認です。"
                     : "承認しました。案内メールは未送信です。下の一覧から再送してください。",
                 );
               } catch (e) {
@@ -141,7 +141,7 @@ async function load() {
     $("invitation-list").replaceChildren(...((result.approvedApplications || []).length ? result.approvedApplications.map(application => {
       const card = el("section", null, "card user-history-card");
       const status = application.loginInvitation?.status;
-      const mailStatus = ({sent:"送信受付済み",sending:"送信処理中",failed:"送信失敗"})[status] || "送信記録なし";
+        const mailStatus = ({sent:"Firebase送信依頼受付済み（配送未確認）",smtp_accepted:"SMTPサーバー受理済み（受信箱への到達は未確認）",sending:"送信処理中",failed:"送信失敗"})[status] || "送信記録なし";
       card.append(el("h2",application.clinicName), el("p","承認済み / " + mailStatus));
       const details = el("details");
       details.append(el("summary","申請・クリニック情報を確認"));
@@ -156,7 +156,7 @@ async function load() {
         ["公式サイト",application.noWebsite ? "ホームページなし" : application.officialUrl],
         ["クリニックID",application.clinicId], ["担当者UID",application.uid],
         ["申請日時",dateLabel(application.appliedAt)], ["承認日時",dateLabel(application.reviewedAt)],
-        ["案内メール送信受付日時",dateLabel(application.loginInvitation?.sentAt)],
+        ["案内メール送信処理日時",dateLabel(application.loginInvitation?.sentAt)],
       ]) fields.append(el("dt",label),el("dd",value || "記録なし"));
       details.append(fields);card.append(details);
       const retry = button("ログイン案内メールを再送", async()=>{
@@ -165,7 +165,7 @@ async function load() {
         try {
           const response = await api("/api/admin/clinic-partners/"+encodeURIComponent(application.uid)+"/login-invitation",{method:"POST"});
           await load();
-          message(response.loginInvitation?.status === "sent" ? "ログイン案内メールの送信を受け付けました。" : response.loginInvitation?.status === "sending" ? "メール送信処理中です。しばらく待って再読み込みしてください。" : "送信できませんでした。時間をおいて再送してください。");
+          message(response.loginInvitation?.status === "smtp_accepted" ? "SMTPサーバーに受理されました。受信箱への到達は未確認です。" : response.loginInvitation?.status === "sending" ? "メール送信処理中です。しばらく待って再読み込みしてください。" : "送信できませんでした。時間をおいて再送してください。");
         } catch(e) { message(e.message); } finally {retry.disabled=false;}
       });
       card.append(retry);return card;

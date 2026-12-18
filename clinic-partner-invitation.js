@@ -1,16 +1,44 @@
+const { getAuth } = require('firebase-admin/auth');
+const { getApps, initializeApp, applicationDefault } = require('firebase-admin/app');
 const firebaseConfig = require('./firebase-config');
-function createClinicInvitationSender({ request = fetch, origin = process.env.CLINIC_PARTNER_PUBLIC_ORIGIN || 'https://seikei-web-app-688786456161.asia-northeast1.run.app', apiKey = firebaseConfig.apiKey } = {}) {
-  const base = new URL(origin);
-  if (base.protocol !== 'https:' && !['localhost', '127.0.0.1', '[::1]'].includes(base.hostname)) throw Error('Invalid clinic invitation origin');
-  const continueUrl = new URL('/clinic-partner-login.html', base.origin).href;
+
+const DEFAULT_ORIGIN = 'https://seikei-web-app-688786456161.asia-northeast1.run.app';
+function createClinicInvitationSender({env = process.env, auth, createTransport = options => require('nodemailer').createTransport(options)} = {}) {
+  const origin = new URL(env.CLINIC_PARTNER_PUBLIC_ORIGIN || DEFAULT_ORIGIN);
+  if (origin.protocol !== 'https:' && !['localhost', '127.0.0.1', '[::1]'].includes(origin.hostname)) throw Error('Invalid clinic invitation origin');
+  const password = env.CLINIC_INVITATION_SMTP_PASSWORD;
+  if (!password) return undefined;
+  if (!auth) {
+    if (!getApps().length) initializeApp({credential:applicationDefault(),projectId:env.FIREBASE_PROJECT_ID || firebaseConfig.projectId});
+    auth = getAuth();
+  }
+  const user = env.CLINIC_INVITATION_SMTP_USER || 'meylon2026@gmail.com';
+  const host = env.CLINIC_INVITATION_SMTP_HOST || 'smtp.gmail.com';
+  const port = Number(env.CLINIC_INVITATION_SMTP_PORT || 587);
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(user) || !/^[a-zA-Z0-9.-]+$/.test(host) || ![465, 587].includes(port)) throw Error('Invalid clinic invitation SMTP configuration');
+  const transport = createTransport({host, port, secure:port === 465, requireTLS:true,
+    auth:{user,pass:password}, tls:{minVersion:'TLSv1.2',rejectUnauthorized:true},
+    connectionTimeout:10000,greetingTimeout:10000,socketTimeout:20000,
+    logger:false,debug:false,disableFileAccess:true,disableUrlAccess:true});
   return async email => {
-    if (typeof email !== 'string' || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw Error('Invalid invitation email');
-    const response = await request('https://identitytoolkit.googleapis.com/v1/accounts:sendOobCode?key=' + encodeURIComponent(apiKey), {
-      method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Firebase-Locale': 'ja' }, signal: AbortSignal.timeout(15000),
-      body: JSON.stringify({ requestType: 'EMAIL_SIGNIN', email, continueUrl, canHandleCodeInApp: true })
-    });
-    if (!response.ok) throw Error('Clinic invitation delivery request failed');
-    // Never persist or log Firebase action codes or email links.
+    if (typeof email !== 'string' || !/^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(email)) throw Error('Invalid invitation email');
+    let link;
+    try {
+      link = await auth.generateSignInWithEmailLink(email, {url:new URL('/clinic-partner-login.html',origin.origin).href,handleCodeInApp:true});
+    } catch (error) {
+      throw Object.assign(Error('Invitation link generation failed'), {stage:'LINK_GENERATION', code:String(error.code || 'UNKNOWN').replace(/[^A-Z0-9_/-]/gi,'').slice(0,60)});
+    }
+    let result;
+    try {
+      result = await transport.sendMail({from:{name:'MEYLON',address:user},to:email,
+      subject:'【MEYLON】クリニック管理画面へのログイン案内',
+      text:`クリニック管理画面へのログインはこちらから行ってください。\n\n${link}\n\nこのメールに心当たりがない場合は、リンクを開かないでください。\nMEYLON`});
+    } catch (error) {
+      const code = String(error.code || 'UNKNOWN').replace(/[^A-Z0-9_/-]/gi,'').slice(0,60);
+      const stage = code === 'EAUTH' ? 'SMTP_AUTH' : ['ETIMEDOUT','ECONNECTION','ESOCKET'].includes(code) ? 'SMTP_CONNECTION' : 'SMTP_SEND';
+      throw Object.assign(Error('Invitation SMTP failed'), {stage,code});
+    }
+    if (!Array.isArray(result.accepted) || !result.accepted.some(address=>String(address).toLowerCase()===email.toLowerCase())) throw Object.assign(Error('Invitation recipient was not accepted by SMTP'),{stage:'RECIPIENT_ACCEPTANCE',code:'NOT_ACCEPTED'});
   };
 }
-module.exports = { createClinicInvitationSender };
+module.exports = {createClinicInvitationSender};

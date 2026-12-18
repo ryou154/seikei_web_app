@@ -24,14 +24,14 @@ async function fixture(sender) {
  return {db,service,calls,approve:()=>service.review(admin,staff.uid,{confirmed:true,status:'approved',clinicId:'clinic-a'})};
 }
 test('application sends no invitation; only committed approval sends to stored applicant email',async()=>{
- const f=await fixture();assert.equal(f.calls.length,0);const result=await f.approve();assert.deepEqual(f.calls,[staff.email]);assert.equal(result.application.status,'approved');assert.equal(result.loginInvitation.status,'sent');assert.equal(f.db.values.get('clinicPartnerMembers/'+staff.uid).loginInvitation.status,'sent');assert.equal((await f.service.invitationApplications()).length,0);
+ const f=await fixture();assert.equal(f.calls.length,0);const result=await f.approve();assert.deepEqual(f.calls,[staff.email]);assert.equal(result.application.status,'approved');assert.equal(result.loginInvitation.status,'smtp_accepted');assert.equal(f.db.values.get('clinicPartnerMembers/'+staff.uid).loginInvitation.status,'smtp_accepted');assert.equal((await f.service.invitationApplications()).length,0);
 });
 test('rejection and unconfirmed approval never send an invitation',async()=>{
  const f=await fixture();await assert.rejects(f.service.review(admin,staff.uid,{status:'approved',clinicId:'clinic-a',confirmed:false}),{status:400});await f.service.review(admin,staff.uid,{status:'rejected',confirmed:true,rejectionReason:'content_mismatch'});assert.equal(f.calls.length,0);await assert.rejects(f.service.sendInvitation(admin,staff.uid),{status:409});
 });
 test('email failure preserves approval and can be retried after reloading service',async()=>{
  const f=await fixture(async()=>{throw Error('provider-secret');});const result=await f.approve();assert.equal(result.application.status,'approved');assert.equal(result.loginInvitation.status,'failed');assert.equal((await f.service.invitationApplications())[0].uid,staff.uid);assert.ok(!JSON.stringify(result).includes('provider-secret'));
- const calls=[];const restarted=createPartnerService(f.db,{sendLoginInvitation:async email=>calls.push(email)});const retried=await restarted.sendInvitation(admin,staff.uid);assert.deepEqual(calls,[staff.email]);assert.equal(retried.loginInvitation.status,'sent');assert.equal((await restarted.invitationApplications()).length,0);
+ const calls=[];const restarted=createPartnerService(f.db,{sendLoginInvitation:async email=>calls.push(email)});const retried=await restarted.sendInvitation(admin,staff.uid);assert.deepEqual(calls,[staff.email]);assert.equal(retried.loginInvitation.status,'smtp_accepted');assert.equal((await restarted.invitationApplications()).length,0);
 });
 test('concurrent retries are claimed once and recently sent emails are throttled',async()=>{
  let finish;const f=await fixture(async()=>new Promise(resolve=>finish=resolve));const approval=f.approve();while(!finish)await new Promise(setImmediate);assert.equal((await f.service.sendInvitation(admin,staff.uid)).loginInvitation.status,'sending');finish();await approval;assert.equal(f.calls.length,1);await assert.rejects(f.service.sendInvitation(admin,staff.uid),{status:429});
@@ -44,11 +44,19 @@ test('invitation API requires administrator authentication before sending',async
  const handler=createPartnerHandler({service:f.service,adminAuthenticate:async()=>{throw Object.assign(Error('denied'),{status:403});}});
  const request=new EventEmitter();request.method='POST';request.url='/api/admin/clinic-partners/new-staff/login-invitation';request.headers={};assert.equal((await handler(request)).status,403);assert.equal(f.calls.length,before);
 });
-test('Firebase sender uses a fixed login URL and only the stored destination, without returning action links',async()=>{
- const calls=[];const send=createClinicInvitationSender({origin:'https://app.example',apiKey:'test-key',request:async(url,options)=>{calls.push({url,options});return {ok:true};}});
- assert.equal(await send(staff.email),undefined);const body=JSON.parse(calls[0].options.body);assert.deepEqual(body,{requestType:'EMAIL_SIGNIN',email:staff.email,continueUrl:'https://app.example/clinic-partner-login.html',canHandleCodeInApp:true});assert.equal(calls[0].options.headers['X-Firebase-Locale'],'ja');
- const fail=createClinicInvitationSender({request:async()=>({ok:false})});await assert.rejects(fail(staff.email),/delivery request failed/);
- await assert.rejects(send('bad email'),/Invalid invitation email/);assert.equal(calls.length,1);
+test('SMTP sender generates a login link and only reports acceptance for the intended recipient',async()=>{
+ const calls=[];const link='https://secret.example/one-time';
+ const env={CLINIC_PARTNER_PUBLIC_ORIGIN:'https://app.example',CLINIC_INVITATION_SMTP_PASSWORD:'fixture'};
+ const auth={generateSignInWithEmailLink:async(email,settings)=>{calls.push({email,settings});return link;}};
+ let mail;
+ const send=createClinicInvitationSender({env,auth,createTransport:()=>({sendMail:async message=>{mail=message;return {accepted:[staff.email]};}})});
+ assert.equal(await send(staff.email),undefined);
+ assert.deepEqual(calls,[{email:staff.email,settings:{url:'https://app.example/clinic-partner-login.html',handleCodeInApp:true}}]);
+ assert.equal(mail.to,staff.email);assert.match(mail.text,/one-time/);
+ await assert.rejects(send('bad email'),/Invalid invitation email/);
+ const rejected=createClinicInvitationSender({env,auth,createTransport:()=>({sendMail:async()=>({accepted:[]})})});
+ await assert.rejects(rejected(staff.email),/not accepted/);
+ assert.equal(createClinicInvitationSender({env:{},auth,createTransport:()=>{throw Error('unexpected');}}),undefined);
 });
 
 test('registration completion waits for approval without requesting a login email',async()=>{
@@ -60,7 +68,7 @@ test('registration completion waits for approval without requesting a login emai
 test('approving a new clinic needs no registered clinic and creates its records before sending',async()=>{
  const f=await fixture();const result=await f.service.review(admin,staff.uid,{status:'approved',confirmed:true});const cid=result.application.clinicId;
  assert.match(cid,/^partner-[a-f0-9]{32}$/);assert.notEqual(cid,'clinic-a');const listing=f.db.values.get('clinics/'+cid),management=f.db.values.get('clinicPartnerClinics/'+cid);
- assert.equal(listing.name,'Test Clinic');assert.equal(listing.address,'Test address');assert.equal(listing.publicationStatus,'draft');assert.equal(listing.createdByPartnerUid,staff.uid);assert.deepEqual(listing.pricing,[]);assert.equal(management.name,'Test Clinic');assert.equal(management.status,'active');assert.equal(management.settings.enabled,false);assert.equal(result.loginInvitation.status,'sent');assert.deepEqual(f.calls,[staff.email]);
+ assert.equal(listing.name,'Test Clinic');assert.equal(listing.address,'Test address');assert.equal(listing.publicationStatus,'draft');assert.equal(listing.createdByPartnerUid,staff.uid);assert.deepEqual(listing.pricing,[]);assert.equal(management.name,'Test Clinic');assert.equal(management.status,'active');assert.equal(management.settings.enabled,false);assert.equal(result.loginInvitation.status,'smtp_accepted');assert.deepEqual(f.calls,[staff.email]);
 });
 test('concurrent approval does not create duplicate new clinics or duplicate invitations',async()=>{
  const f=await fixture();const results=await Promise.allSettled([f.service.review(admin,staff.uid,{status:'approved',confirmed:true}),f.service.review(admin,staff.uid,{status:'approved',confirmed:true})]);assert.equal(results.filter(r=>r.status==='fulfilled').length,1);assert.equal(results.find(r=>r.status==='rejected').reason.status,409);assert.equal([...f.db.values.keys()].filter(k=>k.startsWith('clinics/partner-')).length,1);assert.equal([...f.db.values.keys()].filter(k=>k.startsWith('clinicPartnerClinics/partner-')).length,1);assert.equal(f.calls.length,1);
