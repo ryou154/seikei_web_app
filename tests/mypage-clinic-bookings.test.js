@@ -6,7 +6,7 @@ function fixture(request) {
  const context={document:{getElementById:get,createElement:element},window:{AppAuth:{uid:'user-a'},addEventListener:(name,fn)=>events[name]=fn},request};
  vm.createContext(context);
  const source=fs.readFileSync(require.resolve('../mypage.js'),'utf8');
- vm.runInContext(source.slice(0,source.indexOf('function renderPlanStatus()')),context);
+ vm.runInContext(source.slice(0,source.indexOf('function renderPlanStatus()')).replace(/^import .* from "\.\/profile-avatar\.js";\r?\n/m,''),context);
  return {context,get,events,load:reset=>vm.runInContext('loadClinicBookings('+Boolean(reset)+')',context)};
 }
 test('mypage shows reservation date, time and current status, and loads older bookings using cursor',async()=>{
