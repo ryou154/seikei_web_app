@@ -73,6 +73,7 @@ async function setup(page = "/app.html", configOk = true, existingUser = null, s
       ? { ok: configOk, headers: new Headers(smtp ? {"X-Verification-Mail":"smtp"} : {}), json: async () => ({}) }
       : (() => {
           if (url === "/api/verification-email") state.sent = options;
+          if (url === "/api/password-reset-email") { state.resets++; state.resetRequest=JSON.parse(options.body); }
           const status = url === "/api/session" && state.sessionStatuses.length ? state.sessionStatuses.shift() : state.status;
           return { ok: status === 200, status, json: async () => ({ uid: auth.currentUser?.uid, error: "利用対象ではありません。" }) };
         })()
@@ -367,6 +368,7 @@ test("password reset gives a generic response and popup errors are actionable", 
   app.node("auth-email").value = "member@example.com";
   await app.click("password-reset");
   assert.equal(app.state.resets, 1);
+  assert.deepEqual(app.state.resetRequest,{email:'member@example.com',clinic:false});
   assert.match(app.node("auth-status").textContent, /登録済みのメールアドレスであれば/);
   await app.click("google-login");
   assert.match(app.node("auth-status").textContent, /ポップアップを許可/);

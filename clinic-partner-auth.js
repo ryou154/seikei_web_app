@@ -265,13 +265,10 @@ $("forgot-password")?.addEventListener("click", async () => {
   const input = $("partner-login-form").elements.email;
   if (!input.reportValidity()) return;
   try {
-    await auth().firebaseSdk.sendPasswordResetEmail(
-      auth().firebaseAuth,
-      input.value.trim(),
-      { url: location.origin + "/clinic-partner-login.html" },
-    );
+    const response=await fetch('/api/password-reset-email',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:input.value.trim(),clinic:true}),redirect:'error'});
+    if (!response.ok) throw Object.assign(Error(response.status===429?'再送は10分以上あけてください。':'再設定メールを送信できませんでした。時間をおいて再試行してください。'),{status:response.status});
     $("auth-status").textContent =
-      "該当アカウントがある場合、パスワード再設定メールが届きます。";
+      "該当アカウントがある場合、再設定メールはSMTPサーバーに受理されました。受信箱を確認してください。";
   } catch (e) {
     showError(e);
   }

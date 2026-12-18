@@ -19,6 +19,8 @@ function messageFor(error) {
     "auth/unauthorized-continue-uri": "確認メールの戻り先を利用できません。管理者にお問い合わせください。",
     "verification/send-failed": "確認メールを送信できませんでした。時間をおいて「確認メールを再送する」を押してください。",
     "verification/rate-limit": "確認メールの送信回数が上限に達しました。時間をおいてから再送してください。",
+    "reset/send-failed": "再設定メールを送信できませんでした。時間をおいて再試行してください。",
+    "reset/rate-limit": "再設定メールの再送は10分以上あけてください。",
     "auth/operation-not-allowed": "FirebaseでGoogleログインが有効になっていません。プロジェクト管理者に確認してください。"
   };
   const message = messages[error?.code] || "操作を完了できませんでした。時間をおいて再試行してください。";
@@ -199,8 +201,9 @@ try {
     const email = document.getElementById("auth-email");
     if (!email.reportValidity()) return;
     run(async () => {
-      await sdk.sendPasswordResetEmail(auth, email.value.trim());
-      status.textContent = "登録済みのメールアドレスであれば、再設定メールが届きます。受信箱を確認してください。";
+      const response=await fetch('/api/password-reset-email',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:email.value.trim(),clinic:false}),redirect:'error'});
+      if(!response.ok) throw {code:response.status===429?'reset/rate-limit':'reset/send-failed'};
+      status.textContent = "登録済みのメールアドレスであれば、再設定メールはSMTPサーバーに受理されました。受信箱を確認してください。";
     });
   });
 

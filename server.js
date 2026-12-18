@@ -17,8 +17,11 @@ const { BillingUsageError, createBillingUsageService } = require("./billing-usag
 const { getPlanPolicy, resolvePlanContext } = require("./plan-policy");
 const { createPlanAdminHandler, getConfiguredPlanCatalog } = require("./admin-plan-store");
 const firebaseConfig = require("./firebase-config");
+const {createHash} = require('node:crypto');
 const firestore = new Firestore({ projectId: process.env.FIREBASE_PROJECT_ID || firebaseConfig.projectId, databaseId: "(default)" });
 const sendVerification = require("./verification-mail").createVerificationMailer(firestore);
+const sendPasswordReset = require('./password-reset-mail').createPasswordResetSender();
+const resetAttempts = new Map();
 const partnerLive = process.env.CLINIC_PARTNER_ENABLE_FIRESTORE === "true";
 const partnerSandboxId = process.env.CLINIC_PARTNER_SANDBOX_ID || "";
 const partnerFirestore = partnerSandboxId ? new Firestore({projectId: process.env.FIREBASE_PROJECT_ID || firebaseConfig.projectId, databaseId: "(default)", preferRest: true}) : firestore;
@@ -215,6 +218,21 @@ const server = http.createServer(async (request, response) => {
     if (request.method === "GET" && request.url === "/api/firebase-config") {
       if (sendVerification) response.setHeader("X-Verification-Mail", "smtp");
       sendJson(response, 200, firebaseConfig);
+      return;
+    }
+    if (request.method === 'POST' && request.url === '/api/password-reset-email') {
+      if (!sendPasswordReset) return sendJson(response,503,{error:'再設定メールを送信できません。時間をおいてお試しください。'});
+      const body=await readJsonBody(request);
+      const email=String(body.email || '').trim().toLowerCase();
+      if (!/^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(email) || email.length>254 || typeof body.clinic!=='boolean') return sendJson(response,400,{error:'メールアドレスを確認してください。'});
+      const key=createHash('sha256').update(email).digest('hex');
+      const now=Date.now();
+      for(const [item,at] of resetAttempts) if(now-at>600000) resetAttempts.delete(item);
+      if(resetAttempts.has(key)) return sendJson(response,429,{error:'再送は10分以上あけてください。'});
+      resetAttempts.set(key,now);
+      try { await sendPasswordReset(email,body.clinic); }
+      catch { resetAttempts.delete(key); return sendJson(response,503,{error:'再設定メールを送信できません。時間をおいてお試しください。'}); }
+      sendJson(response,200,{status:'requested'});
       return;
     }
     if (request.method === "POST" && request.url === "/api/verification-email" && sendVerification) {

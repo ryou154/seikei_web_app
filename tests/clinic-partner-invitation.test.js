@@ -2,7 +2,7 @@ const test=require('node:test'),assert=require('node:assert/strict');
 const {EventEmitter}=require('node:events');
 const {createPartnerService}=require('../clinic-partner-service');
 const {createPartnerHandler}=require('../clinic-partner-api');
-const {createClinicInvitationSender}=require('../clinic-partner-invitation');
+const {createClinicInvitationSender,directClinicLoginLink}=require('../clinic-partner-invitation');
 const {database}=require('./helpers/clinic-partner-memory');
 const admin={uid:'admin'},staff={uid:'new-staff',email:'staff@example.invalid'};
 
@@ -45,18 +45,25 @@ test('invitation API requires administrator authentication before sending',async
  const request=new EventEmitter();request.method='POST';request.url='/api/admin/clinic-partners/new-staff/login-invitation';request.headers={};assert.equal((await handler(request)).status,403);assert.equal(f.calls.length,before);
 });
 test('SMTP sender generates a login link and only reports acceptance for the intended recipient',async()=>{
- const calls=[];const link='https://secret.example/one-time';
- const env={CLINIC_PARTNER_PUBLIC_ORIGIN:'https://app.example',CLINIC_INVITATION_SMTP_PASSWORD:'fixture'};
+ const calls=[];const link='https://project.test.firebaseapp.com/__/auth/action?mode=signIn&oobCode=one-time&apiKey=public&continueUrl=https%3A%2F%2Fapp.example%2Fclinic-partner-login.html';
+ const env={CLINIC_PARTNER_PUBLIC_ORIGIN:'https://app.example',FIREBASE_PROJECT_ID:'project.test',CLINIC_INVITATION_SMTP_PASSWORD:'fixture'};
  const auth={generateSignInWithEmailLink:async(email,settings)=>{calls.push({email,settings});return link;}};
  let mail;
  const send=createClinicInvitationSender({env,auth,createTransport:()=>({sendMail:async message=>{mail=message;return {accepted:[staff.email]};}})});
  assert.equal(await send(staff.email),undefined);
  assert.deepEqual(calls,[{email:staff.email,settings:{url:'https://app.example/clinic-partner-login.html',handleCodeInApp:true}}]);
- assert.equal(mail.to,staff.email);assert.match(mail.text,/one-time/);
+ assert.equal(mail.to,staff.email);assert.match(mail.text,/https:\/\/app\.example\/clinic-partner-login\.html\?mode=signIn/);assert.doesNotMatch(mail.text,/firebaseapp\.com/);
  await assert.rejects(send('bad email'),/Invalid invitation email/);
  const rejected=createClinicInvitationSender({env,auth,createTransport:()=>({sendMail:async()=>({accepted:[]})})});
  await assert.rejects(rejected(staff.email),/not accepted/);
  assert.equal(createClinicInvitationSender({env:{},auth,createTransport:()=>{throw Error('unexpected');}}),undefined);
+});
+test('invitation link lands directly on the clinic page and rejects altered actions',()=>{
+ const base=new URL('https://app.example');
+ const raw='https://project.test.firebaseapp.com/__/auth/action?mode=signIn&oobCode=private&apiKey=public&continueUrl=https%3A%2F%2Fapp.example%2Fclinic-partner-login.html';
+ const direct=directClinicLoginLink(raw,base,'project.test');
+ assert.equal(new URL(direct).origin,base.origin);assert.equal(new URL(direct).searchParams.get('mode'),'signIn');
+ for(const changed of [raw.replace('mode=signIn','mode=resetPassword'),raw.replace('app.example%2Fclinic','other.example%2Fclinic'),raw.replace('project.test.firebaseapp.com','evil.example')]) assert.throws(()=>directClinicLoginLink(changed,base,'project.test'));
 });
 
 test('registration completion waits for approval without requesting a login email',async()=>{
