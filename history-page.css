@@ -1,7 +1,8 @@
 .history-entry-link,
 .history-layout,
 .history-back-link {
-  width: min(1000px, calc(100% - 32px));
+  width: calc(100% - 32px);
+  max-width: none;
   margin: 18px auto;
 }
 

@@ -1,4 +1,4 @@
-const { initializeApp } = require("firebase-admin/app");
+const { initializeApp, applicationDefault, getApps } = require("firebase-admin/app");
 const { getAuth } = require("firebase-admin/auth");
 const config = require("./firebase-config");
 
@@ -99,7 +99,10 @@ function generateVerificationLink(email) {
 async function verifyFirebaseToken(token, checkRevoked = false) {
   // Never accept emulator tokens on the production server.
   if (process.env.FIREBASE_AUTH_EMULATOR_HOST) throw new Error("Auth emulator is not supported");
-  firebaseAuth ||= getAuth(initializeApp({ projectId: config.projectId }));
+  if (!firebaseAuth) {
+    const app = getApps()[0] || initializeApp({ credential: applicationDefault(), projectId: config.projectId });
+    firebaseAuth = getAuth(app);
+  }
   // Signature, issuer, audience and expiry are verified by the Admin SDK.
   try {
     return await firebaseAuth.verifyIdToken(token, checkRevoked);
@@ -129,7 +132,7 @@ async function getRefreshedFirebaseAuth(now) {
   // minute, allowing a later key rotation to fetch the current certificates.
   if (refreshedFirebaseAuth && now - lastCertificateRefresh < 60_000) return refreshedFirebaseAuth;
   refreshPromise = (async () => {
-    const app = initializeApp({ projectId: config.projectId }, `id-token-key-refresh-${++refreshAppSequence}`);
+    const app = initializeApp({ credential: applicationDefault(), projectId: config.projectId }, `id-token-key-refresh-${++refreshAppSequence}`);
     const auth = getAuth(app);
     const previousApp = refreshedFirebaseApp;
     refreshedFirebaseApp = app;

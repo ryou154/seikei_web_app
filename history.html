@@ -15,27 +15,15 @@
 </head>
 <body class="app-page history-page">
   <div id="common-navigation"></div>
-  <header class="app-header">
-    <div>
-      <p class="eyebrow">History</p>
-      <h1>履歴・結果</h1>
-      <p class="lead">保存したシミュレーション条件と結果を確認できます。履歴は本人専用です。</p>
-    </div>
-  </header>
   <div id="page-transition-content">
     <main id="app-content" class="history-layout" hidden>
-      <section class="panel history-panel" aria-labelledby="history-heading">
+      <section class="panel history-panel">
         <div class="history-heading-row">
-          <div>
-            <p class="eyebrow">Your simulations</p>
-            <h2 id="history-heading">保存履歴</h2>
-          </div>
           <div class="history-toolbar">
             <button id="history-reload" type="button" class="sub-button">再読込</button>
             <button id="clear-history-button" type="button" class="sub-button">全件削除</button>
           </div>
         </div>
-        <p class="history-privacy-note">最新10件を表示します。写真は履歴保存時に同意した場合のみ保存されます。顔バランススコアは学習用の参考値で、容姿の優劣や医療効果を判定しません。</p>
         <p id="history-status" class="history-status" role="status" aria-live="polite">履歴を読み込んでいます…</p>
         <div id="history-list" class="history-list" aria-live="polite"></div>
       </section>
