@@ -234,8 +234,7 @@
     const uid = window.AppAuth?.uid;
     if (!uid || uid === initializedUid) return;
     initializedUid = uid;
-    element("home-email").textContent = window.AppAuth.email;
-    const accountName = window.AppAuth.email.split("@")[0];
+    const accountName = window.AppAuth.displayName?.trim() || window.AppAuth.email?.split("@")[0] || "";
     element("home-greeting").textContent = accountName ? `${accountName}さん、こんにちは` : "ホーム";
     try {
       const [profileData, historyData] = await Promise.all([

@@ -1,4 +1,4 @@
-const { initializeApp, getApps } = require("firebase-admin/app");
+const { initializeApp, getApps, applicationDefault } = require("firebase-admin/app");
 const { getAuth } = require("firebase-admin/auth");
 const { getStorage } = require("firebase-admin/storage");
 const { Firestore } = require("@google-cloud/firestore");
@@ -106,18 +106,18 @@ function createAccountDeleteHandler({
 
 async function defaultVerifyToken(token) {
   if (process.env.FIREBASE_AUTH_EMULATOR_HOST) throw new Error("Auth emulator is not supported");
-  const app = getApps()[0] || initializeApp({ projectId: firebaseConfig.projectId });
+  const app = getApps()[0] || initializeApp({ credential: applicationDefault(), projectId: firebaseConfig.projectId });
   return getAuth(app).verifyIdToken(token);
 }
 
 function defaultGetBucket() {
   const bucketName = process.env.FIREBASE_STORAGE_BUCKET || `${firebaseConfig.projectId}.firebasestorage.app`;
-  const app = getApps()[0] || initializeApp({ projectId: firebaseConfig.projectId, storageBucket: bucketName });
+  const app = getApps()[0] || initializeApp({ credential: applicationDefault(), projectId: firebaseConfig.projectId, storageBucket: bucketName });
   return getStorage(app).bucket(bucketName);
 }
 
 async function defaultDeleteUser(uid) {
-  const app = getApps()[0] || initializeApp({ projectId: firebaseConfig.projectId });
+  const app = getApps()[0] || initializeApp({ credential: applicationDefault(), projectId: firebaseConfig.projectId });
   await getAuth(app).deleteUser(uid);
 }
 

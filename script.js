@@ -59,13 +59,21 @@ function applyChatSimulationRequest() {
   if (!requestTextInput) return;
   try {
     const raw = localStorage.getItem(chatSimulationRequestKey) || sessionStorage.getItem(chatSimulationRequestKey) || "null";
-    const saved = JSON.parse(raw);
+    let saved = JSON.parse(raw);
+    if (!saved?.text) {
+      const urlText = new URLSearchParams(window.location.search).get("chatText");
+      if (urlText) saved = { text: urlText };
+    }
     if (!saved?.text) return;
     requestTextInput.value = saved.text;
     requestTextInput.dispatchEvent(new Event("input", { bubbles: true }));
     checkDetailsFromChat([saved.text, saved.sourceText, saved.userText].filter(Boolean).join("\n"));
     localStorage.removeItem(chatSimulationRequestKey);
     sessionStorage.removeItem(chatSimulationRequestKey);
+    if (new URLSearchParams(window.location.search).has("chatText")) {
+      const cleanUrl = `${window.location.pathname}${window.location.hash}`;
+      window.history?.replaceState?.({}, "", cleanUrl);
+    }
   } catch {}
 }
 applyChatSimulationRequest();
@@ -761,7 +769,12 @@ async function unlockScanAudio(stepKey = "front") {
         }
       });
       audio.currentTime = 0;
-      await audio.play();
+      // Some desktop browsers leave play() pending while the media session is
+      // being negotiated. Audio is optional; never block the face scan on it.
+      await Promise.race([
+        audio.play(),
+        new Promise((_, reject) => setTimeout(() => reject(new Error("audio-unlock-timeout")), 1200))
+      ]);
       scanAudioEnabled = true;
       hideScanAudioEnableButton();
       return true;
@@ -920,11 +933,11 @@ startCameraButton.addEventListener("click", async () => {
   }
 });
 
-captureButton.addEventListener("click", () => {
+captureButton.addEventListener("click", async () => {
   if (!cameraStream || captureButton.disabled) return;
   // Re-issue the first instruction directly from the user's click so Chrome's
   // media policy does not prevent the guidance after a permission prompt.
-  if (!guidedScan) void unlockScanAudio("front");
+  if (!guidedScan) await unlockScanAudio("front");
   void startGuidedScan();
 });
 
