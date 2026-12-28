@@ -30,7 +30,7 @@ function updateComposerDock() {
 messages.append(status);
 status.classList.add("chat-generating-status");
 document.querySelector(".home-chat-fallback")?.remove();
-const legacyChatHistoryKey = "meylon-chat-history";
+// Legacy shared history remains on the device but is not shown or migrated without an owner.
 const chatHistoryKey = () => window.AppAuth?.uid ? `meylon-chat-history:${encodeURIComponent(window.AppAuth.uid)}` : null;
 let memoryHistory = [];
 let historyOwner = window.AppAuth?.uid || null;
@@ -203,5 +203,5 @@ input.addEventListener("keydown", (event) => {
   event.preventDefault();
   document.getElementById("chat-form").requestSubmit();
 });
-function syncChatOwner(){const uid=window.AppAuth?.uid||null;try{localStorage.removeItem(legacyChatHistoryKey);localStorage.removeItem(chatSimulationRequestKey);sessionStorage.removeItem(chatSimulationRequestKey);}catch{}if(uid!==historyOwner){historyOwner=uid;memoryHistory=[];conversation.splice(0);messages.replaceChildren(status);status.textContent="";summary.hidden=true;historyPanel.hidden=true;renderChatHistory();}updateAccess();}
+function syncChatOwner(){const uid=window.AppAuth?.uid||null;if(uid!==historyOwner){historyOwner=uid;memoryHistory=[];conversation.splice(0);messages.replaceChildren(status);status.textContent="";summary.hidden=true;historyPanel.hidden=true;renderChatHistory();}updateAccess();}
 window.addEventListener("app-authorized", syncChatOwner);window.addEventListener("app-locked",syncChatOwner); window.addEventListener("plan-state-changed", updateAccess); window.addEventListener("storage", updateAccess); syncChatOwner();

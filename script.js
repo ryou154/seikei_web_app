@@ -69,8 +69,6 @@ function applyChatSimulationRequest() {
     requestTextInput.dispatchEvent(new Event("input", { bubbles: true }));
     checkDetailsFromChat([saved.text, saved.sourceText, saved.userText].filter(Boolean).join("\n"));
     sessionStorage.removeItem(key);
-    localStorage.removeItem(chatSimulationRequestKey);
-    sessionStorage.removeItem(chatSimulationRequestKey);
     if (new URLSearchParams(window.location.search).has("chatText")) {
       const cleanUrl = `${window.location.pathname}${window.location.hash}`;
       window.history?.replaceState?.({}, "", cleanUrl);
