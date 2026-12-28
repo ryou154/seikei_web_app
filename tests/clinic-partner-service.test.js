@@ -436,6 +436,8 @@ test("sensitive authentication keeps revocation checks on the signing-key refres
     require: (name) =>
       name === "firebase-admin/app"
         ? {
+            getApps: () => [],
+            applicationDefault: () => ({}),
             initializeApp: (_config, name) => ({
               name,
               delete: async () => {},
