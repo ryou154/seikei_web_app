@@ -22,6 +22,7 @@ test("guided scan uses dedicated 45-degree audio files", () => {
   assert.match(server, /"\/assets\/scan-audio\/right45\.mp3"/);
   assert.ok(fs.statSync(path.join(root, "assets", "scan-audio", "left45.mp3")).size > 0);
   assert.ok(fs.statSync(path.join(root, "assets", "scan-audio", "right45.mp3")).size > 0);
+  assert.match(server, /"\.mp3":\s*"audio\/mpeg"/);
 });
 
 test("scan audio playback errors are not silently swallowed", () => {

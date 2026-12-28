@@ -189,7 +189,9 @@ document.getElementById("chat-simulate")?.addEventListener("click", () => {
       sessionStorage.setItem(chatSimulationRequestKey, handoff);
     } catch {}
   }
-  location.href = "/app.html#input-title";
+  // Keep storage handoff for normal navigation and include the short summary
+  // in the URL as a fallback for mobile browsers that partition storage.
+  location.href = `/app.html?chatText=${encodeURIComponent(text)}#input-title`;
 });
 document.getElementById("chat-summary-close")?.addEventListener("click", () => { summary.hidden = true; });
 document.getElementById("chat-form").addEventListener("submit", sendChat);

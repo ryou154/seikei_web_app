@@ -85,15 +85,18 @@
 
 /* Keep the composer visible while scrolling without letting prompt buttons cover it. */
 .chat-page {
+  height: 100dvh;
+  overflow: hidden;
   --chat-mask-height: 245px;
 }
 .app-page .chat-layout {
   width: calc(100% - clamp(16px, 4vw, 64px));
   max-width: none;
   margin-inline: auto;
-  height: auto;
-  min-height: calc(100dvh - 92px);
-  overflow: visible;
+  height: calc(100dvh - 72px);
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   padding-bottom: calc(var(--chat-mask-height) + 16px);
 }
 .chat-panel {
@@ -104,7 +107,7 @@
 }
 .quick-prompts {
   position: fixed;
-  z-index: 55;
+  z-index: 950;
   right: var(--chat-right-inset);
   bottom: var(--chat-prompts-bottom, 166px);
   left: var(--chat-right-inset);
@@ -115,8 +118,9 @@
 .chat-messages {
   flex: 0 0 auto;
   min-height: 330px;
-  max-height: none;
-  overflow: visible;
+  max-height: calc(100dvh - 300px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
   padding-bottom: 24px;
 }
 .chat-summary,
@@ -126,7 +130,7 @@
 }
 .chat-composer {
   position: fixed;
-  z-index: 20;
+  z-index: 1000;
   left: var(--chat-right-inset);
   right: var(--chat-right-inset);
   bottom: 16px;
@@ -136,7 +140,7 @@
 body.chat-page::after {
   content: "";
   position: fixed;
-  z-index: 19;
+  z-index: 900;
   right: 0;
   bottom: 0;
   left: 0;
@@ -175,15 +179,20 @@ body.chat-page::after {
 
   /* Keep generated messages behind the fixed composer on mobile browsers. */
   body.chat-page::after {
-    z-index: 50;
+    z-index: 900;
     top: var(--chat-mask-top, calc(100vh - var(--chat-mask-height)));
     height: auto;
     background: #fff;
   }
   .chat-composer {
-    z-index: 60;
+    z-index: 1000;
     bottom: calc(10px + env(safe-area-inset-bottom));
     isolation: isolate;
     background: #fff;
+  }
+  .chat-messages {
+    min-height: 180px;
+    max-height: calc(100dvh - 285px);
+    padding-bottom: 24px;
   }
 }
