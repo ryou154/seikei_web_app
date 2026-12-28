@@ -58,16 +58,17 @@ function checkDetailsFromChat(text) {
 function applyChatSimulationRequest() {
   if (!requestTextInput) return;
   try {
-    const raw = localStorage.getItem(chatSimulationRequestKey) || sessionStorage.getItem(chatSimulationRequestKey) || "null";
+    if (new URLSearchParams(window.location.search).has("chatText")) window.history?.replaceState?.({}, "", `${window.location.pathname}${window.location.hash}`);
+    const uid=window.AppAuth?.uid;
+    if(!uid)return;
+    const key=`${chatSimulationRequestKey}:${encodeURIComponent(uid)}`;
+    const raw = sessionStorage.getItem(key) || "null";
     let saved = JSON.parse(raw);
-    if (!saved?.text) {
-      const urlText = new URLSearchParams(window.location.search).get("chatText");
-      if (urlText) saved = { text: urlText };
-    }
     if (!saved?.text) return;
     requestTextInput.value = saved.text;
     requestTextInput.dispatchEvent(new Event("input", { bubbles: true }));
     checkDetailsFromChat([saved.text, saved.sourceText, saved.userText].filter(Boolean).join("\n"));
+    sessionStorage.removeItem(key);
     localStorage.removeItem(chatSimulationRequestKey);
     sessionStorage.removeItem(chatSimulationRequestKey);
     if (new URLSearchParams(window.location.search).has("chatText")) {
@@ -76,9 +77,8 @@ function applyChatSimulationRequest() {
     }
   } catch {}
 }
-applyChatSimulationRequest();
 window.addEventListener("app-authorized", () => window.setTimeout(applyChatSimulationRequest, 0));
-window.setTimeout(applyChatSimulationRequest, 250);
+if(window.AppAuth?.uid)applyChatSimulationRequest();
 const genderSelect = document.getElementById("gender-select");
 const genderRadios = [...document.querySelectorAll('input[name="gender-choice"]')];
 genderRadios.forEach((radio) => {
@@ -207,7 +207,7 @@ function getSimulationDirections() {
 function setSimulationProgress(completed, total = getSimulationDirections().length) {
   const safeCompleted = Math.max(0, Math.min(total, completed));
   const percentage = Math.round((safeCompleted / total) * 100);
-  const text = safeCompleted >= total ? "" : `${percentage}%生成中（${safeCompleted}/${total}方向）`;
+  const text = safeCompleted >= total ? "" : `処理の目安 ${percentage}%（${safeCompleted}/${total}方向を処理）`;
   if (simulationProgress) {
     simulationProgress.hidden = safeCompleted >= total;
     simulationProgress.textContent = text;
@@ -1788,7 +1788,9 @@ async function renderResult(result) {
       setSimulationProgress(1, 1);
     }
     if (!stillCurrent()) return;
-    setSimulationStatus("正面のAfter画像を表示しています…");
+    const missingDirections = hasGuidedScan ? getSimulationDirections().filter(direction => !generatedViews[direction]) : [];
+    result.missingDirections = missingDirections;
+    setSimulationStatus(missingDirections.length ? "一部の方向を生成できませんでした。" : "正面のAfter画像を表示しています…");
     renderDirectionalAfterViewer(afterImage, generatedImage, result, generatedViews);
     renderDirectionalBeforeViewer(beforeImage, result);
     result.afterFaceAnalysis = await analyzeFaceImage(generatedImage);
@@ -1799,7 +1801,12 @@ async function renderResult(result) {
       result.faceAnalysis,
       result.afterFaceAnalysis
     );
-    setSimulationStatus("シミュレーションが完了しました。");
+    if (missingDirections.length) {
+      const labels = {left45:"左45°",right45:"右45°",left90:"左真横",right90:"右真横",up:"上",down:"下"};
+      const failed = missingDirections.map(direction=>labels[direction]||direction).join("、");
+      setSimulationStatus(`一部完了：${failed}の生成に失敗しました。各方向は1回再試行済みです。新しいシミュレーションで再度お試しください。`);
+      showSimulationError(`生成できなかった方向：${failed}。該当タブにはスキャン画像を表示します。`);
+    } else setSimulationStatus("シミュレーションが完了しました。");
     setSimulationProgress(
       hasGuidedScan ? getSimulationDirections().length : 1,
       hasGuidedScan ? getSimulationDirections().length : 1

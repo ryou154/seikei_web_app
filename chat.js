@@ -30,7 +30,10 @@ function updateComposerDock() {
 messages.append(status);
 status.classList.add("chat-generating-status");
 document.querySelector(".home-chat-fallback")?.remove();
-const chatHistoryKey = "meylon-chat-history";
+const legacyChatHistoryKey = "meylon-chat-history";
+const chatHistoryKey = () => window.AppAuth?.uid ? `meylon-chat-history:${encodeURIComponent(window.AppAuth.uid)}` : null;
+let memoryHistory = [];
+let historyOwner = window.AppAuth?.uid || null;
 let currentChatId = `chat-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 const historyToggle = document.createElement("button");
 historyToggle.type = "button";
@@ -48,7 +51,7 @@ historyPanel.className = "chat-history-panel";
 historyPanel.hidden = true;
 historyPanel.innerHTML = "<strong>過去のチャット</strong><div class=\"chat-history-list\"></div>";
 content.querySelector(".chat-panel")?.prepend(historyPanel, historyActions);
-function readChatHistory() { try { return JSON.parse(localStorage.getItem(chatHistoryKey) || "[]"); } catch { return []; } }
+function readChatHistory() { const key=chatHistoryKey(); if(!key)return []; try { const value=JSON.parse(localStorage.getItem(key)||"[]"); return Array.isArray(value)?value.slice(0,20):[]; } catch { return memoryHistory; } }
 function renderChatHistory() {
   const list = historyPanel.querySelector(".chat-history-list");
   list.replaceChildren();
@@ -70,7 +73,7 @@ function renderChatHistory() {
   });
   if (!list.children.length) { const empty = document.createElement("small"); empty.textContent = "保存されたチャットはありません。"; list.append(empty); }
 }
-function saveChatHistory() { const messagesToSave = conversation.filter((message) => message.role === "user" || message.role === "assistant").slice(-20); if (!messagesToSave.length) return; const history = readChatHistory().filter((entry) => entry.id !== currentChatId); const title = messagesToSave.find((message) => message.role === "user")?.text || "相談履歴"; history.unshift({ id: currentChatId, title: title.slice(0, 28), messages: messagesToSave, updatedAt: Date.now() }); try { localStorage.setItem(chatHistoryKey, JSON.stringify(history)); } catch {} renderChatHistory(); }
+function saveChatHistory() { const key=chatHistoryKey(); if(!key)return; const messagesToSave = conversation.filter((message) => message.role === "user" || message.role === "assistant").slice(-20).map(message=>({role:message.role,text:String(message.text||"").slice(0,4000)})); if (!messagesToSave.length) return; const history = readChatHistory().filter((entry) => entry.id !== currentChatId); const title = messagesToSave.find((message) => message.role === "user")?.text || "相談履歴"; history.unshift({ id: currentChatId, title: title.slice(0, 28), messages: messagesToSave, updatedAt: Date.now() }); memoryHistory=history.slice(0,20); try { localStorage.setItem(key, JSON.stringify(memoryHistory)); } catch { status.textContent="チャット履歴を端末に保存できませんでした。この画面を閉じると失われます。"; } renderChatHistory(); }
 historyToggle.addEventListener("click", () => { historyPanel.hidden = !historyPanel.hidden; if (!historyPanel.hidden) renderChatHistory(); });
 newChatButton.addEventListener("click", () => { saveChatHistory(); currentChatId = `chat-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`; conversation.splice(0, conversation.length); messages.replaceChildren(status); status.textContent = ""; summary.hidden = true; input.value = ""; imageInput.value = ""; historyPanel.hidden = true; addMessage("assistant", "何を相談しましょうか？", true); updateQuickPrompts(); input.focus(); });
 const accessDialog = document.createElement("dialog");
@@ -185,13 +188,13 @@ document.getElementById("chat-simulate")?.addEventListener("click", () => {
   if (text) {
     try {
       const handoff = JSON.stringify({ text, sourceText: assistantMessages.at(-1) || "", userText: userMessages.at(-1) || "", createdAt: Date.now() });
-      localStorage.setItem(chatSimulationRequestKey, handoff);
-      sessionStorage.setItem(chatSimulationRequestKey, handoff);
-    } catch {}
+      const uid=window.AppAuth?.uid;
+      if(!uid)return;
+      sessionStorage.setItem(`${chatSimulationRequestKey}:${encodeURIComponent(uid)}`, handoff);
+    } catch { status.textContent="シミュレーションへの引き継ぎを保存できませんでした。端末の空き容量を確認してください。";return; }
   }
-  // Keep storage handoff for normal navigation and include the short summary
-  // in the URL as a fallback for mobile browsers that partition storage.
-  location.href = `/app.html?chatText=${encodeURIComponent(text)}#input-title`;
+  // The request stays in this tab and is read only after the same user is authorized.
+  location.href = "/app.html#input-title";
 });
 document.getElementById("chat-summary-close")?.addEventListener("click", () => { summary.hidden = true; });
 document.getElementById("chat-form").addEventListener("submit", sendChat);
@@ -200,4 +203,5 @@ input.addEventListener("keydown", (event) => {
   event.preventDefault();
   document.getElementById("chat-form").requestSubmit();
 });
-window.addEventListener("app-authorized", updateAccess); window.addEventListener("plan-state-changed", updateAccess); window.addEventListener("storage", updateAccess); updateAccess();
+function syncChatOwner(){const uid=window.AppAuth?.uid||null;try{localStorage.removeItem(legacyChatHistoryKey);localStorage.removeItem(chatSimulationRequestKey);sessionStorage.removeItem(chatSimulationRequestKey);}catch{}if(uid!==historyOwner){historyOwner=uid;memoryHistory=[];conversation.splice(0);messages.replaceChildren(status);status.textContent="";summary.hidden=true;historyPanel.hidden=true;renderChatHistory();}updateAccess();}
+window.addEventListener("app-authorized", syncChatOwner);window.addEventListener("app-locked",syncChatOwner); window.addEventListener("plan-state-changed", updateAccess); window.addEventListener("storage", updateAccess); syncChatOwner();
